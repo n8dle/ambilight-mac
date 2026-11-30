@@ -159,6 +159,7 @@ final class Automation {
 
     /// Re-applies the schedule and lets the strip reconnect (after USB has settled).
     private func finishWake(after delay: TimeInterval) {
+        wakePendingUnlock = false
         wakeTask?.cancel()
         wakeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
