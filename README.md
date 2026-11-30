@@ -1,0 +1,86 @@
+# Ambilight for macOS
+
+A tiny, native menu-bar app for a DIY **Adalight** LED strip behind your monitor (Arduino + WS2812/WS2811
+strip on a USB-serial port). A lightweight replacement for [Prismatik](https://github.com/psieg/Lightpack)
+for the way most people actually use it: a warm glow in the evening that takes care of itself.
+
+<p>
+<img src="docs/panel-color.png" width="300" alt="Menu panel, colour mode">
+<img src="docs/panel-screen.png" width="300" alt="Menu panel, screen mode">
+</p>
+
+## Features
+
+- **Colour mode** — one colour on the whole strip, with *Warmth* (red → amber → warm white) and
+  brightness in the menu, any colour in Settings
+- **Evening → Night** — after a set time (23:00 by default) the light fades to a dimmer night colour
+- **Screen mode** — classic ambilight: every LED follows the edge of the screen (ScreenCaptureKit),
+  with smoothing and a boost for dark scenes
+- **Lights only after dark** — on at sunset, off at sunrise (sun times computed locally, optional
+  offsets; location looked up once or entered by hand)
+- **Sleep, wake, start, shut down**
+  - off before the Mac sleeps, back on when it wakes (if it's evening)
+  - on at login after dark, off when the Mac shuts down or the app quits
+  - optional: off while the display is asleep or the screen is locked
+- **Self-healing connection** — the serial port is released before sleep and reopened fresh on wake;
+  a failed write or a replugged board reconnects automatically, and the board is found again by its
+  USB ID if it moves to another port. No need to restart the app (or Prismatik) after sleep.
+- **Imports Prismatik** — on first launch the port, LED count, colour order, gamma, the *Evening*
+  and *Night* mood-lamp colours and the 25 grab zones are taken from `~/.Prismatik`
+- **Light on resources** — ~15 MB memory, 0 % CPU while the colour is steady (one 81-byte keep-alive
+  write per second); the menu's UI exists only while it's open. Screen mode captures at 160 px wide
+  on the GPU and only when the screen changes.
+
+## Requirements
+
+- macOS 14 Sonoma or newer, Apple silicon
+- An Adalight-compatible controller (Arduino with the Adalight / Adalight-FastLED sketch), 115200 baud
+  by default
+
+## Install
+
+1. Build it (below) or download `Ambilight.zip` from Releases, and move **Ambilight.app** to Applications.
+2. If it's not signed with your own certificate: **right-click → Open → Open** the first time.
+3. **Quit Prismatik** and remove it from login items — only one app can hold the serial port.
+4. Settings… → General → **Launch at login**.
+5. Screen mode only: allow **Screen Recording** when asked (System Settings → Privacy & Security).
+
+### Build from source
+
+Requires Xcode 15.3+ (Swift 5.10+).
+
+```bash
+scripts/build-app.sh --install   # builds dist/Ambilight.app and copies it to /Applications
+```
+
+The script signs with your *Apple Development* certificate if you have one (so the Screen Recording
+permission survives rebuilds), otherwise ad-hoc. Set `CODESIGN_IDENTITY` to override.
+
+## Settings
+
+<img src="docs/settings-device.png" width="420" alt="Device settings">
+
+- **Lights** — evening and night colours and brightness, night start time, screen-mode frame rate,
+  smoothing and boost
+- **Device** — port (Automatic or a specific one), speed, colour order, gamma, LED layout (counts per
+  side, stand gap, zone depth) or zones imported from Prismatik, *Test Order* to light the LEDs one
+  by one
+- **Schedule** — location and sunset/sunrise offsets
+- **General** — launch at login; switch off on sleep / screen lock / display sleep; log file
+
+## How it works
+
+Frames use the Adalight protocol: `Ada`, LED count − 1 (hi, lo), checksum (`hi ^ lo ^ 0x55`), then
+three bytes per LED. Colours go through the same gamma curve as Prismatik (default 2.0), so the
+imported colours look the same. Opening the port resets most Arduino boards, so the app waits for
+the `Ada` greeting (or ~2 s) before the first frame and keeps the port open while it runs.
+
+- Troubleshooting log: `~/Library/Logs/Ambilight.log` (Settings… → General → Show in Finder)
+- `Ambilight --snapshot <dir>` renders the panel and settings to PNGs without touching the port
+
+## Credits & license
+
+- [Prismatik / Lightpack](https://github.com/psieg/Lightpack) and
+  [Adalight](https://github.com/adafruit/Adalight) for the protocol and colour handling this app follows.
+
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).

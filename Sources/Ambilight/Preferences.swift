@@ -1,0 +1,184 @@
+import CoreGraphics
+import Foundation
+import Observation
+
+enum LightMode: String, CaseIterable, Identifiable {
+    case color, screen
+    var id: String { rawValue }
+    var name: String { self == .color ? "Color" : "Screen" }
+}
+
+enum LightScene: String, CaseIterable, Identifiable {
+    case evening, night
+    var id: String { rawValue }
+    var name: String { self == .evening ? "Evening" : "Night" }
+}
+
+/// App settings persisted in UserDefaults.
+@Observable
+@MainActor
+final class Preferences {
+    @ObservationIgnored private let d = UserDefaults.standard
+
+    // Device
+    var portPath: String { didSet { d.set(portPath, forKey: "portPath"); deviceChanged() } }
+    var portVendorID: Int { didSet { d.set(portVendorID, forKey: "portVendorID"); deviceChanged() } }
+    var portProductID: Int { didSet { d.set(portProductID, forKey: "portProductID"); deviceChanged() } }
+    var baudRate: Int { didSet { d.set(baudRate, forKey: "baudRate"); deviceChanged() } }
+    var colorOrder: ColorOrder { didSet { d.set(colorOrder.rawValue, forKey: "colorOrder"); deviceChanged() } }
+    var gamma: Double { didSet { d.set(gamma, forKey: "gamma"); outputChanged() } }
+
+    // Zones
+    var layout: ZoneLayout { didSet { save(layout, "layout"); zonesChanged() } }
+    /// Zones imported from Prismatik; nil = generated from `layout`.
+    var customZones: [CGRect]? { didSet { save(customZones, "customZones"); zonesChanged() } }
+
+    // Scenes (colour at full intensity + brightness 0…1)
+    var eveningColor: RGB { didSet { d.set(eveningColor.hex, forKey: "eveningColor"); outputChanged() } }
+    var eveningBrightness: Double { didSet { d.set(eveningBrightness, forKey: "eveningBrightness"); outputChanged() } }
+    var nightColor: RGB { didSet { d.set(nightColor.hex, forKey: "nightColor"); outputChanged() } }
+    var nightBrightness: Double { didSet { d.set(nightBrightness, forKey: "nightBrightness"); outputChanged() } }
+    var nightEnabled: Bool { didSet { d.set(nightEnabled, forKey: "nightEnabled"); scheduleChanged() } }
+    /// Minutes after midnight.
+    var nightStartMinutes: Int { didSet { d.set(nightStartMinutes, forKey: "nightStart"); scheduleChanged() } }
+
+    // Mode
+    var mode: LightMode { didSet { d.set(mode.rawValue, forKey: "mode"); outputChanged() } }
+    var screenBrightness: Double { didSet { d.set(screenBrightness, forKey: "screenBrightness"); outputChanged() } }
+    /// 0 = instant … 1 = very smooth.
+    var screenSmoothing: Double { didSet { d.set(screenSmoothing, forKey: "screenSmoothing") } }
+    /// Extra gain for dim screen colours (Prismatik "over-brighten").
+    var screenBoost: Double { didSet { d.set(screenBoost, forKey: "screenBoost") } }
+    var screenFPS: Int { didSet { d.set(screenFPS, forKey: "screenFPS"); outputChanged() } }
+
+    // Sun schedule
+    var sunScheduleEnabled: Bool { didSet { d.set(sunScheduleEnabled, forKey: "sunScheduleEnabled"); scheduleChanged() } }
+    var latitude: Double? { didSet { d.set(latitude, forKey: "latitude"); scheduleChanged() } }
+    var longitude: Double? { didSet { d.set(longitude, forKey: "longitude"); scheduleChanged() } }
+    var sunsetOffsetMinutes: Int { didSet { d.set(sunsetOffsetMinutes, forKey: "sunsetOffset"); scheduleChanged() } }
+    var sunriseOffsetMinutes: Int { didSet { d.set(sunriseOffsetMinutes, forKey: "sunriseOffset"); scheduleChanged() } }
+
+    // Behaviour
+    var offOnSleep: Bool { didSet { d.set(offOnSleep, forKey: "offOnSleep") } }
+    var offOnLock: Bool { didSet { d.set(offOnLock, forKey: "offOnLock"); holdsChanged() } }
+    var offOnDisplaySleep: Bool { didSet { d.set(offOnDisplaySleep, forKey: "offOnDisplaySleep"); holdsChanged() } }
+    /// Last manual on/off, restored at launch when the sun schedule is off.
+    var lastOn: Bool { didSet { d.set(lastOn, forKey: "lastOn") } }
+    var didImportPrismatik: Bool { didSet { d.set(didImportPrismatik, forKey: "didImportPrismatik") } }
+
+    @ObservationIgnored var onDeviceChange: (() -> Void)?
+    @ObservationIgnored var onOutputChange: (() -> Void)?
+    @ObservationIgnored var onZonesChange: (() -> Void)?
+    @ObservationIgnored var onScheduleChange: (() -> Void)?
+    @ObservationIgnored var onHoldsChange: (() -> Void)?
+
+    init() {
+        d.register(defaults: [
+            "portPath": "",
+            "baudRate": 115_200,
+            "colorOrder": "RGB",
+            "gamma": 2.0,
+            // Prismatik mood lamp #7E4C02 / #3A1F00, split into hue and intensity.
+            "eveningColor": "#FF9A04",
+            "eveningBrightness": 0.494,
+            "nightColor": "#FF8800",
+            "nightBrightness": 0.227,
+            "nightEnabled": true,
+            "nightStart": 23 * 60,
+            "mode": "color",
+            "screenBrightness": 1.0,
+            "screenSmoothing": 0.35,
+            "screenBoost": 0.5,
+            "screenFPS": 30,
+            "sunScheduleEnabled": true,
+            "sunsetOffset": 0,
+            "sunriseOffset": 0,
+            "offOnSleep": true,
+            "offOnLock": false,
+            "offOnDisplaySleep": true,
+            "lastOn": true,
+        ])
+        portPath = d.string(forKey: "portPath") ?? ""
+        portVendorID = d.integer(forKey: "portVendorID")
+        portProductID = d.integer(forKey: "portProductID")
+        baudRate = d.integer(forKey: "baudRate")
+        colorOrder = ColorOrder(rawValue: d.string(forKey: "colorOrder") ?? "") ?? .rgb
+        gamma = d.double(forKey: "gamma")
+        layout = Self.load(ZoneLayout.self, "layout", d) ?? ZoneLayout()
+        customZones = Self.load([CGRect].self, "customZones", d)
+        eveningColor = RGB(hex: d.string(forKey: "eveningColor") ?? "") ?? RGB(r: 1, g: 0.6, b: 0)
+        eveningBrightness = d.double(forKey: "eveningBrightness")
+        nightColor = RGB(hex: d.string(forKey: "nightColor") ?? "") ?? RGB(r: 1, g: 0.5, b: 0)
+        nightBrightness = d.double(forKey: "nightBrightness")
+        nightEnabled = d.bool(forKey: "nightEnabled")
+        nightStartMinutes = d.integer(forKey: "nightStart")
+        mode = LightMode(rawValue: d.string(forKey: "mode") ?? "") ?? .color
+        screenBrightness = d.double(forKey: "screenBrightness")
+        screenSmoothing = d.double(forKey: "screenSmoothing")
+        screenBoost = d.double(forKey: "screenBoost")
+        screenFPS = d.integer(forKey: "screenFPS")
+        sunScheduleEnabled = d.bool(forKey: "sunScheduleEnabled")
+        latitude = d.object(forKey: "latitude") as? Double
+        longitude = d.object(forKey: "longitude") as? Double
+        sunsetOffsetMinutes = d.integer(forKey: "sunsetOffset")
+        sunriseOffsetMinutes = d.integer(forKey: "sunriseOffset")
+        offOnSleep = d.bool(forKey: "offOnSleep")
+        offOnLock = d.bool(forKey: "offOnLock")
+        offOnDisplaySleep = d.bool(forKey: "offOnDisplaySleep")
+        lastOn = d.bool(forKey: "lastOn")
+        didImportPrismatik = d.bool(forKey: "didImportPrismatik")
+    }
+
+    var zones: [CGRect] { customZones ?? layout.zones() }
+
+    func color(of scene: LightScene) -> RGB { scene == .evening ? eveningColor : nightColor }
+    func brightness(of scene: LightScene) -> Double { scene == .evening ? eveningBrightness : nightBrightness }
+
+    func setColor(_ c: RGB, for scene: LightScene) {
+        if scene == .evening { eveningColor = c } else { nightColor = c }
+    }
+
+    func setBrightness(_ b: Double, for scene: LightScene) {
+        if scene == .evening { eveningBrightness = b } else { nightBrightness = b }
+    }
+
+    /// Applies what Prismatik was set to. Returns a short summary for the UI.
+    @discardableResult
+    func apply(_ p: PrismatikSettings) -> String {
+        var parts: [String] = []
+        if let port = p.port { portPath = port; parts.append("port") }
+        if let baud = p.baudRate { baudRate = baud }
+        if let order = p.colorOrder { colorOrder = order }
+        if let g = p.gamma { gamma = (g * 100).rounded() / 100; parts.append("gamma") }
+        if let e = p.evening { eveningColor = e.color; eveningBrightness = e.brightness; parts.append("evening colour") }
+        if let n = p.night { nightColor = n.color; nightBrightness = n.brightness; parts.append("night colour") }
+        if let b = p.boost { screenBoost = min(2, b) }
+        if let z = p.zones, !z.isEmpty { customZones = z; parts.append("\(z.count) zones") }
+        didImportPrismatik = true
+        return parts.isEmpty ? "Nothing to import" : "Imported " + parts.joined(separator: ", ")
+    }
+
+    /// Reuses the location saved by the SoundSticks app, if any, so the sun schedule works at once.
+    func importLocationFromSoundSticks() {
+        guard latitude == nil, let other = UserDefaults(suiteName: "local.soundsticks.controller"),
+              let lat = other.object(forKey: "latitude") as? Double,
+              let lon = other.object(forKey: "longitude") as? Double else { return }
+        latitude = lat
+        longitude = lon
+        Log.info("Location taken from SoundSticks")
+    }
+
+    private func save<T: Encodable>(_ value: T?, _ key: String) {
+        if let value, let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) } else { d.removeObject(forKey: key) }
+    }
+
+    private static func load<T: Decodable>(_ type: T.Type, _ key: String, _ d: UserDefaults) -> T? {
+        d.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private func deviceChanged() { onDeviceChange?() }
+    private func outputChanged() { onOutputChange?() }
+    private func zonesChanged() { onZonesChange?() }
+    private func scheduleChanged() { onScheduleChange?() }
+    private func holdsChanged() { onHoldsChange?() }
+}

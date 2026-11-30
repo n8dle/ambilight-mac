@@ -1,0 +1,224 @@
+import SwiftUI
+
+/// Control panel shown inside the status-bar menu. Layout follows the system menu-bar menus
+/// (Sound, Wi-Fi) and the SoundSticks app: bold title, section headers, no nested cards.
+struct MainPanel: View {
+    var onSizeChange: (CGSize) -> Void = { _ in }
+
+    @Environment(LightEngine.self) private var engine
+    @Environment(Preferences.self) private var prefs
+    @Environment(Automation.self) private var automation
+    @Environment(\.openSettings) private var openSettings
+
+    private let inset: CGFloat = 14
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            AmbientPreview(colors: engine.preview, zones: engine.zones)
+                .frame(height: 112)
+                .padding(.horizontal, inset)
+            power
+                .padding(.top, 14)
+            SegmentedControl(labels: LightMode.allCases.map(\.name),
+                             selected: LightMode.allCases.firstIndex(of: prefs.mode) ?? 0) {
+                prefs.mode = LightMode.allCases[$0]
+            }
+            .controlSize(.large)  // capsule shape on macOS 26
+            .padding(.horizontal, inset)
+            .padding(.top, 12)
+            Group {
+                if prefs.mode == .color { colorControls } else { screenControls }
+            }
+            .padding(.horizontal, inset)
+            .padding(.top, 14)
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 12)  // space before the Settings… item (no separator)
+        .frame(width: 300)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { geo in
+            Color.clear.onChange(of: geo.size, initial: true) { _, size in onSizeChange(size) }
+        })
+        // Controls use the system secondary label colour instead of the accent blue.
+        .tint(Color(nsColor: .secondaryLabelColor))
+        // The "Settings…" menu item is AppKit; it needs SwiftUI's action to open the Settings scene.
+        .onAppear { AppController.shared.openSettingsAction = openSettings }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Ambilight").font(.headline)
+                Spacer()
+                Circle().fill(engine.deviceStatus.color).frame(width: 6, height: 6)
+                Text(engine.deviceStatus.text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let detail = engine.deviceStatus.detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, inset)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: Power
+
+    private var power: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Lights").font(.body.weight(.semibold))
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle("", isOn: Binding(get: { engine.isOn }, set: {
+                prefs.lastOn = $0
+                engine.setOn($0, reason: "menu")
+            }))
+            .toggleStyle(.switch)
+            .labelsHidden()
+        }
+        .padding(.horizontal, inset)
+    }
+
+    private var subtitle: String {
+        if engine.isTesting { return "Testing LEDs…" }
+        if engine.isOn, engine.holds.contains(.lock) { return "Off while the screen is locked" }
+        if engine.isOn, engine.holds.contains(.displaySleep) { return "Off while the display sleeps" }
+        let next = automation.nextEventDescription
+        return next.isEmpty ? (engine.isOn ? "On" : "Off") : next
+    }
+
+    // MARK: Colour mode
+
+    private var colorControls: some View {
+        let scene = engine.scene
+        let color = prefs.color(of: scene)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 4) {
+                ForEach(LightScene.allCases) { s in sceneTile(s, selected: s == scene) }
+            }
+            .padding(.horizontal, -3)  // tiles carry a 3 pt ring margin; keep their edges on the panel inset
+
+            valueRow("Warmth", value: nil)
+            GradientSlider(value: Warmth.position(of: color),
+                           track: LinearGradient(colors: Warmth.stops.map(Color.init(rgb:)), startPoint: .leading, endPoint: .trailing)) {
+                prefs.setColor(Warmth.color(at: $0), for: scene)
+            }
+
+            valueRow("Brightness", value: "\(Int((prefs.brightness(of: scene) * 100).rounded()))%")
+            brightnessSlider(Binding(get: { prefs.brightness(of: scene) },
+                                     set: { prefs.setBrightness($0, for: scene) }))
+        }
+    }
+
+    /// Scene tile: the scene's colour as a soft gradient, name and when it starts.
+    /// The scene in use gets an outer ring with a small gap, in the system label colour.
+    private func sceneTile(_ s: LightScene, selected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let c = prefs.color(of: s)
+        let lit = c.scaled(0.35 + 0.65 * prefs.brightness(of: s))
+        return Button { engine.select(scene: s) } label: {
+            ZStack {
+                LinearGradient(colors: [Color(rgb: lit.mixed(to: RGB(r: 1, g: 1, b: 1), 0.25)), Color(rgb: lit.scaled(0.7))],
+                               startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 0) {
+                    Text(s.name).font(.subheadline.weight(.semibold))
+                    Text(sceneStart(s)).font(.caption2)
+                }
+                .foregroundStyle(Color.black.opacity(0.78))
+            }
+            .clipShape(shape)
+            .frame(height: 40)
+            .padding(3)
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(selected ? Color.primary : .clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
+        .opacity(s == .night && !prefs.nightEnabled ? 0.5 : 1)
+        .accessibilityLabel("\(s.name) scene")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func sceneStart(_ s: LightScene) -> String {
+        switch s {
+        case .evening:
+            return prefs.sunScheduleEnabled ? "from sunset" : "manual"
+        case .night:
+            guard prefs.nightEnabled else { return "off" }
+            let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double(prefs.nightStartMinutes) * 60)
+            return "from \(date.formatted(date: .omitted, time: .shortened))"
+        }
+    }
+
+    // MARK: Screen mode
+
+    @ViewBuilder
+    private var screenControls: some View {
+        @Bindable var prefs = prefs
+        VStack(alignment: .leading, spacing: 10) {
+            switch engine.captureIssue {
+            case .permission:
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "rectangle.dashed.badge.record").foregroundStyle(.secondary)
+                    Text("Allow Screen Recording to follow the screen.")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Allow…") { engine.requestScreenPermission() }
+                }
+            case .failed(let message):
+                Text(message).font(.subheadline).foregroundStyle(.red)
+            case nil:
+                EmptyView()
+            }
+
+            valueRow("Brightness", value: "\(Int((prefs.screenBrightness * 100).rounded()))%")
+            brightnessSlider($prefs.screenBrightness)
+
+            valueRow("Smoothing", value: nil)
+            HStack(spacing: 8) {
+                Image(systemName: "hare").foregroundStyle(.secondary)
+                Slider(value: $prefs.screenSmoothing, in: 0...1)
+                Image(systemName: "tortoise").foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13))
+        }
+    }
+
+    // MARK: Helpers
+
+    private func valueRow(_ title: String, value: String?) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.callout)
+            Spacer()
+            if let value {
+                Text(value)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.bottom, -5)
+    }
+
+    private func brightnessSlider(_ value: Binding<Double>) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sun.min.fill").foregroundStyle(.secondary)
+            Slider(value: value, in: 0.02...1)
+            Image(systemName: "sun.max.fill").foregroundStyle(.secondary)
+        }
+        .font(.system(size: 13))
+    }
+}

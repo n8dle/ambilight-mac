@@ -1,0 +1,7 @@
+Ambilight for macOS
+Copyright 2026 n8dle
+
+The Adalight frame format and the colour handling (gamma, over-brighten) follow the behaviour of:
+
+- Prismatik / Lightpack — https://github.com/psieg/Lightpack (GPL-3.0). No code is copied.
+- Adalight — https://github.com/adafruit/Adalight
