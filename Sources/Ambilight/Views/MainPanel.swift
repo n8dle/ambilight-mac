@@ -29,7 +29,12 @@ struct MainPanel: View {
             .padding(.horizontal, inset)
             .padding(.top, 12)
             Group {
-                if prefs.mode == .color { colorControls } else { screenControls }
+                switch prefs.mode {
+                case .color: colorControls
+                case .fire: fireControls
+                case .music: musicControls
+                case .screen: screenControls
+                }
             }
             .padding(.horizontal, inset)
             .padding(.top, 14)
@@ -203,6 +208,59 @@ struct MainPanel: View {
     private static func rgb(hue: Double, saturation: Double) -> RGB {
         let ns = NSColor(hue: min(hue, 0.999), saturation: saturation, brightness: 1, alpha: 1).usingColorSpace(.sRGB)!
         return RGB(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
+    }
+
+    // MARK: Fire mode
+
+    @ViewBuilder
+    private var fireControls: some View {
+        @Bindable var prefs = prefs
+        VStack(alignment: .leading, spacing: 10) {
+            valueRow("Brightness", value: "\(Int((prefs.fireBrightness * 100).rounded()))%")
+            brightnessSlider($prefs.fireBrightness)
+
+            valueRow("Flicker", value: nil)
+            HStack(spacing: 8) {
+                Image(systemName: "flame").foregroundStyle(.secondary)
+                Slider(value: $prefs.fireFlicker, in: 0...1)
+                Image(systemName: "flame.fill").foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13))
+        }
+    }
+
+    // MARK: Music mode
+
+    @ViewBuilder
+    private var musicControls: some View {
+        @Bindable var prefs = prefs
+        VStack(alignment: .leading, spacing: 10) {
+            if let issue = engine.audioIssue {
+                Text(issue).font(.subheadline).foregroundStyle(.red)
+            }
+            SegmentedControl(labels: MusicStyle.allCases.map(\.name),
+                             selected: MusicStyle.allCases.firstIndex(of: prefs.musicStyle) ?? 0) {
+                prefs.musicStyle = MusicStyle.allCases[$0]
+            }
+
+            valueRow("Brightness", value: "\(Int((prefs.musicBrightness * 100).rounded()))%")
+            brightnessSlider($prefs.musicBrightness)
+
+            valueRow("Sensitivity", value: nil)
+            HStack(spacing: 8) {
+                Image(systemName: "speaker.wave.1.fill").foregroundStyle(.secondary)
+                Slider(value: $prefs.musicSensitivity, in: 0...1)
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13))
+
+            Text(prefs.musicStyle == .pulse
+                 ? "Breathes with the bass in the \(prefs.name(of: engine.scene)) colour. Uses the sound your Mac plays, not the microphone."
+                 : "Bass at the bottom, treble at the top. Uses the sound your Mac plays, not the microphone.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: Screen mode

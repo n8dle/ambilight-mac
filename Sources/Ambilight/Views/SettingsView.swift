@@ -84,6 +84,47 @@ struct LightsSettings: View {
             }
 
             Section {
+                LabeledContent("Brightness \(Int((prefs.fireBrightness * 100).rounded()))%") {
+                    Slider(value: $prefs.fireBrightness, in: 0.02...1)
+                }
+                .settingsRow()
+                LabeledContent("Flicker") {
+                    Slider(value: $prefs.fireFlicker, in: 0...1)
+                }
+                .settingsRow()
+            } header: {
+                Text("Fire mode")
+            } footer: {
+                Text("Embers and flames that drift around the screen like a fireplace.")
+            }
+
+            Section {
+                Picker("Style", selection: $prefs.musicStyle) {
+                    ForEach(MusicStyle.allCases) { Text($0.name).tag($0) }
+                }
+                .settingsRow()
+                Picker("Spectrum colours", selection: $prefs.musicPalette) {
+                    ForEach(MusicPalette.allCases) { Text($0.name).tag($0) }
+                }
+                .settingsRow()
+                LabeledContent("Sensitivity") {
+                    Slider(value: $prefs.musicSensitivity, in: 0...1)
+                }
+                .settingsRow()
+                LabeledContent("Privacy") {
+                    Button("Open Settings…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                    }
+                }
+                .labeledContentStyle(.centeredRow)
+                .settingsRow()
+            } header: {
+                Text("Music mode")
+            } footer: {
+                Text("Listens to the sound your Mac plays (all apps, any output), never the microphone. macOS asks once for “System Audio Recording”; if the lights don't react, allow Ambilight under Privacy & Security → Screen & System Audio Recording. Pulse uses the colour of the preset in use.")
+            }
+
+            Section {
                 Picker("Frame rate", selection: $prefs.screenFPS) {
                     ForEach([20, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
                 }

@@ -6,7 +6,8 @@ for the way most people actually use it: a warm glow in the evening that takes c
 
 <p>
 <img src="docs/panel-color.png" width="300" alt="Menu panel, colour mode">
-<img src="docs/panel-screen.png" width="300" alt="Menu panel, screen mode">
+<img src="docs/panel-fire.png" width="300" alt="Menu panel, fire mode">
+<img src="docs/panel-music.png" width="300" alt="Menu panel, music mode">
 </p>
 
 ## Features
@@ -15,6 +16,14 @@ for the way most people actually use it: a warm glow in the evening that takes c
   schedule (tuned with a *Warmth* slider: red → amber → warm white); add your own presets in
   any colour and pick them from the menu
 - **Evening → Night** — after a set time (23:00 by default) the light fades to a dimmer night colour
+- **Fire mode** — a fireplace: every LED flickers between ember red and flame amber, neighbours
+  pull each other along and flames flare up now and then; brightness and flicker in the menu
+- **Music mode** — the strip follows what the Mac plays (any app, speakers or headphones) through
+  a Core Audio system-audio tap — no microphone, no BlackHole/Soundflower driver as Prismatik
+  needs. *Spectrum*: bass at the bottom centre, treble at the top (warm or rainbow colours);
+  *Pulse*: the whole strip breathes with the bass and flashes on beats in the preset's colour.
+  FFT on Accelerate, ~2–3 % CPU while playing, nothing when the mode is off. Needs macOS 14.2+
+  and the one-time “System Audio Recording” permission
 - **Screen mode** — classic ambilight: every LED follows the edge of the screen (ScreenCaptureKit),
   with smoothing and a boost for dark scenes
 - **Lights only after dark** — on at sunset, off at sunrise (sun times computed locally, optional

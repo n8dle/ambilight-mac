@@ -3,9 +3,16 @@ import Foundation
 import Observation
 
 enum LightMode: String, CaseIterable, Identifiable {
-    case color, screen
+    case color, fire, music, screen
     var id: String { rawValue }
-    var name: String { self == .color ? "Color" : "Screen" }
+    var name: String {
+        switch self {
+        case .color: "Color"
+        case .fire: "Fire"
+        case .music: "Music"
+        case .screen: "Screen"
+        }
+    }
 }
 
 /// What colour mode shows: one of the two scheduled presets, or one of the user's own.
@@ -80,6 +87,17 @@ final class Preferences {
     var screenBoost: Double { didSet { d.set(screenBoost, forKey: "screenBoost") } }
     var screenFPS: Int { didSet { d.set(screenFPS, forKey: "screenFPS"); outputChanged() } }
 
+    // Fireplace
+    var fireBrightness: Double { didSet { d.set(fireBrightness, forKey: "fireBrightness") } }
+    /// 0 = calm embers … 1 = lively fire.
+    var fireFlicker: Double { didSet { d.set(fireFlicker, forKey: "fireFlicker") } }
+
+    // Music
+    var musicStyle: MusicStyle { didSet { d.set(musicStyle.rawValue, forKey: "musicStyle"); outputChanged() } }
+    var musicPalette: MusicPalette { didSet { d.set(musicPalette.rawValue, forKey: "musicPalette"); outputChanged() } }
+    var musicSensitivity: Double { didSet { d.set(musicSensitivity, forKey: "musicSensitivity"); outputChanged() } }
+    var musicBrightness: Double { didSet { d.set(musicBrightness, forKey: "musicBrightness") } }
+
     // Sun schedule
     var sunScheduleEnabled: Bool { didSet { d.set(sunScheduleEnabled, forKey: "sunScheduleEnabled"); scheduleChanged() } }
     var latitude: Double? { didSet { d.set(latitude, forKey: "latitude"); scheduleChanged() } }
@@ -121,6 +139,12 @@ final class Preferences {
             "screenSmoothing": 0.35,
             "screenBoost": 0.5,
             "screenFPS": 30,
+            "fireBrightness": 0.7,
+            "fireFlicker": 0.5,
+            "musicStyle": "spectrum",
+            "musicPalette": "warm",
+            "musicSensitivity": 0.5,
+            "musicBrightness": 1.0,
             "sunScheduleEnabled": true,
             "sunsetOffset": 0,
             "sunriseOffset": 0,
@@ -150,6 +174,12 @@ final class Preferences {
         screenSmoothing = d.double(forKey: "screenSmoothing")
         screenBoost = d.double(forKey: "screenBoost")
         screenFPS = d.integer(forKey: "screenFPS")
+        fireBrightness = d.double(forKey: "fireBrightness")
+        fireFlicker = d.double(forKey: "fireFlicker")
+        musicStyle = MusicStyle(rawValue: d.string(forKey: "musicStyle") ?? "") ?? .spectrum
+        musicPalette = MusicPalette(rawValue: d.string(forKey: "musicPalette") ?? "") ?? .warm
+        musicSensitivity = d.double(forKey: "musicSensitivity")
+        musicBrightness = d.double(forKey: "musicBrightness")
         sunScheduleEnabled = d.bool(forKey: "sunScheduleEnabled")
         latitude = d.object(forKey: "latitude") as? Double
         longitude = d.object(forKey: "longitude") as? Double

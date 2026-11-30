@@ -2,10 +2,11 @@ import AppKit
 import Observation
 import QuartzCore
 
-/// Decides what the strip shows and drives it: on/off, scene colour or screen colours, fades.
+/// Decides what the strip shows and drives it: on/off, a preset colour, fire, music or the screen, fades.
 ///
-/// Work happens only while something changes: a short 30 Hz timer runs during fades and smoothing
-/// and stops as soon as the output settles. A steady colour costs one tiny serial write per second.
+/// Work happens only while something changes: a short 30 Hz timer runs during fades, smoothing and the
+/// fire animation and stops as soon as the output settles. A steady colour costs one tiny serial write
+/// per second. Screen capture and the audio tap run only while their mode is on.
 @Observable
 @MainActor
 final class LightEngine {
@@ -23,6 +24,7 @@ final class LightEngine {
     private(set) var scene: LightScene = .evening
     private(set) var deviceStatus: AdalightDevice.Status = .closed
     private(set) var captureIssue: CaptureIssue?
+    private(set) var audioIssue: String?
     /// Colours as they look (for the menu preview); updated only while `previewEnabled`.
     private(set) var preview: [RGB] = []
     private(set) var zones: [CGRect] = []
@@ -42,7 +44,10 @@ final class LightEngine {
     @ObservationIgnored let device = AdalightDevice()
     @ObservationIgnored private var sceneOverride: LightScene?
     @ObservationIgnored private var sampler: ScreenSampler?
-    @ObservationIgnored private var capturing = false
+    @ObservationIgnored private var music: MusicSource?
+    @ObservationIgnored private var fire = FireEffect()
+    /// Screen or music source currently running.
+    @ObservationIgnored private var source: LightMode?
     @ObservationIgnored private var captureGeneration = 0
 
     // Output state, in "light" space (gamma applied, 0…1 per channel as sent to the strip).
@@ -51,8 +56,9 @@ final class LightEngine {
     @ObservationIgnored private var level = 0.0
     @ObservationIgnored private var staticCurrent = RGB.black
     @ObservationIgnored private var staticTau = 0.12
-    @ObservationIgnored private var screenTarget: [RGB] = []
-    @ObservationIgnored private var screenCurrent: [RGB] = []
+    /// Per-LED colours from screen, fire or music, and their smoothed version.
+    @ObservationIgnored private var dynamicTarget: [RGB] = []
+    @ObservationIgnored private var dynamicCurrent: [RGB] = []
     @ObservationIgnored private var lastSent: [RGB] = []
     @ObservationIgnored private var testTask: Task<Void, Never>?
     @ObservationIgnored private var testFrame: [RGB]?
@@ -91,7 +97,7 @@ final class LightEngine {
         staticCurrent = staticTarget
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restartCapture() }
+            MainActor.assumeIsolated { self?.restartSource(.screen) }
         }
     }
 
@@ -139,7 +145,7 @@ final class LightEngine {
     func prepareForSleep(completion: @escaping () -> Void) {
         holds.insert(.sleep)
         stopAnimation()
-        stopCapture()
+        stopSource()
         level = 0
         lastSent = []
         device.blackout(close: true, completion: completion)
@@ -148,7 +154,7 @@ final class LightEngine {
     func shutdown() {
         holds.insert(.shutdown)
         stopAnimation()
-        stopCapture()
+        stopSource()
         device.blackoutAndCloseSync()
     }
 
@@ -182,7 +188,7 @@ final class LightEngine {
 
     /// Called when the menu opens: picks up a permission granted in System Settings meanwhile.
     func recheckCapture() {
-        if captureIssue == .permission, CGPreflightScreenCaptureAccess() { restartCapture() }
+        if captureIssue == .permission, CGPreflightScreenCaptureAccess() { restartSource(.screen) }
     }
 
     // MARK: - State
@@ -197,9 +203,10 @@ final class LightEngine {
 
     private func reloadZones() {
         zones = prefs.zones
-        screenCurrent = []
-        screenTarget = []
+        dynamicCurrent = []
+        dynamicTarget = []
         sampler?.update(zones: zones)
+        updateMusicConfig()
         lastSent = []
         update()
     }
@@ -214,20 +221,99 @@ final class LightEngine {
             sceneOverride = nil
             scene = scheduledScene()
         }
-        let wantCapture = effectiveOn && prefs.mode == .screen
-        if wantCapture != capturing {
-            if wantCapture { startCapture() } else { stopCapture() }
+        let mode = prefs.mode
+        let wanted: LightMode? = effectiveOn && (mode == .screen || mode == .music) ? mode : nil
+        if wanted != source {
+            stopSource()
+            if let wanted { startSource(wanted) }
         }
+        // Leaving a per-LED mode: crossfade from its average to the preset colour.
+        if mode == .color, !dynamicCurrent.isEmpty { dropDynamic() }
+        updateMusicConfig()
         onPowerChange?(isOn)
         animate()
     }
 
+    private func dropDynamic() {
+        if !dynamicCurrent.isEmpty {
+            let sum = dynamicCurrent.reduce(RGB.black) { RGB(r: $0.r + $1.r, g: $0.g + $1.g, b: $0.b + $1.b) }
+            staticCurrent = sum.scaled(1 / Double(dynamicCurrent.count))
+            staticTau = 0.4
+        }
+        dynamicTarget = []
+        dynamicCurrent = []
+    }
+
+    // MARK: - Sources
+
+    private func startSource(_ mode: LightMode) {
+        source = mode
+        captureGeneration += 1
+        switch mode {
+        case .screen: startCapture(generation: captureGeneration)
+        case .music: startMusic(generation: captureGeneration)
+        default: break
+        }
+    }
+
+    private func stopSource() {
+        guard let s = source else { return }
+        source = nil
+        captureGeneration += 1
+        dropDynamic()
+        switch s {
+        case .screen:
+            if captureIssue == .permission { captureIssue = nil }
+            if let sampler {
+                self.sampler = nil
+                Task { await sampler.stop() }
+            }
+        case .music:
+            music?.stop()
+            music = nil
+        default: break
+        }
+    }
+
+    private func restartSource(_ mode: LightMode) {
+        guard source == mode else { return }
+        stopSource()
+        if mode == .screen { captureIssue = nil }
+        update()
+    }
+
+    // MARK: - Music
+
+    private func startMusic(generation: Int) {
+        if AdalightDevice.dryRun { return }  // UI snapshots: no audio tap
+        let m = music ?? MusicSource()
+        music = m
+        m.onColors = { [weak self] colors in
+            MainActor.assumeIsolated { self?.receive(colors, generation: generation) }
+        }
+        updateMusicConfig()
+        do {
+            try m.start()
+            audioIssue = nil
+        } catch {
+            Log.info("Music: \(error.localizedDescription)")
+            audioIssue = error.localizedDescription
+            music = nil
+        }
+    }
+
+    private func updateMusicConfig() {
+        guard let music else { return }
+        let base = prefs.color(of: scene).scaled(max(0.4, prefs.brightness(of: scene)))
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        let aspect = bounds.height > 0 ? Double(bounds.width / bounds.height) : 16.0 / 9
+        music.update(.init(style: prefs.musicStyle, palette: prefs.musicPalette, sensitivity: prefs.musicSensitivity,
+                           baseColor: base, positions: MusicSource.positions(of: zones, aspect: aspect)))
+    }
+
     // MARK: - Screen capture
 
-    private func startCapture() {
-        capturing = true
-        captureGeneration += 1
-        let generation = captureGeneration
+    private func startCapture(generation: Int) {
         guard CGPreflightScreenCaptureAccess() else {
             captureIssue = .permission
             return
@@ -241,7 +327,7 @@ final class LightEngine {
             MainActor.assumeIsolated {
                 guard let self, self.captureGeneration == generation else { return }
                 self.captureIssue = .failed(message)
-                self.screenTarget = []
+                self.dynamicTarget = []
                 self.animate()
             }
         }
@@ -259,40 +345,21 @@ final class LightEngine {
         }
     }
 
-    private func stopCapture() {
-        guard capturing else { return }
-        capturing = false
-        captureGeneration += 1
-        // Continue from the screen's average so the switch to a static colour is a crossfade.
-        if !screenCurrent.isEmpty {
-            let sum = screenCurrent.reduce(RGB.black) { RGB(r: $0.r + $1.r, g: $0.g + $1.g, b: $0.b + $1.b) }
-            staticCurrent = sum.scaled(1 / Double(screenCurrent.count))
-            staticTau = 0.4
-        }
-        screenTarget = []
-        screenCurrent = []
-        if captureIssue == .permission { captureIssue = nil }
-        if let s = sampler {
-            sampler = nil
-            Task { await s.stop() }
-        }
-    }
-
-    private func restartCapture() {
-        guard capturing else { return }
-        stopCapture()
-        captureIssue = nil
-        update()
-    }
-
+    /// Colours from the screen or the music source (sRGB, one per zone).
     private func receive(_ colors: [RGB], generation: Int) {
-        guard generation == captureGeneration, capturing else { return }
-        let boost = prefs.screenBoost, brightness = prefs.screenBrightness, gamma = prefs.gamma
-        screenTarget = colors.map { c in
-            var c = c
-            let m = c.maxComponent
-            if boost > 0, m > 0 { c = c.scaled(min(1 + boost, 1 / m)) }
-            return c.scaled(brightness).power(gamma)
+        guard generation == captureGeneration, let source else { return }
+        let gamma = prefs.gamma
+        if source == .screen {
+            let boost = prefs.screenBoost, brightness = prefs.screenBrightness
+            dynamicTarget = colors.map { c in
+                var c = c
+                let m = c.maxComponent
+                if boost > 0, m > 0 { c = c.scaled(min(1 + boost, 1 / m)) }
+                return c.scaled(brightness).power(gamma)
+            }
+        } else {
+            let brightness = prefs.musicBrightness
+            dynamicTarget = colors.map { $0.scaled(brightness).power(gamma) }
         }
         animate()
     }
@@ -336,17 +403,31 @@ final class LightEngine {
         }
         if staticCurrent == target { staticTau = 0.12 }
 
-        if !screenTarget.isEmpty {
-            if screenCurrent.count != screenTarget.count {
-                screenCurrent = Array(repeating: staticCurrent, count: screenTarget.count)
+        // Fire is generated here, frame by frame, while it is on or fading out.
+        let mode = prefs.mode
+        if mode == .fire, effectiveOn || level > 0 {
+            let gamma = prefs.gamma, brightness = prefs.fireBrightness
+            dynamicTarget = fire.frame(count: zones.count, dt: dt, flicker: prefs.fireFlicker)
+                .map { $0.scaled(brightness).power(gamma) }
+            settled = false
+        } else if mode == .fire, !dynamicCurrent.isEmpty, level == 0 {
+            dynamicTarget = []
+            dynamicCurrent = []
+        }
+
+        if !dynamicTarget.isEmpty {
+            if dynamicCurrent.count != dynamicTarget.count {
+                dynamicCurrent = Array(repeating: staticCurrent, count: dynamicTarget.count)
             }
-            let tau = prefs.screenSmoothing * 0.5
+            // Screen: user smoothing. Fire and music shape their own motion; only a short blend
+            // when switching in.
+            let tau = mode == .screen ? prefs.screenSmoothing * 0.5 : 0.04
             let a = tau < 0.01 ? 1 : 1 - exp(-dt / tau)
-            for i in screenCurrent.indices {
-                let t = screenTarget[i]
-                var c = screenCurrent[i].mixed(to: t, a)
+            for i in dynamicCurrent.indices {
+                let t = dynamicTarget[i]
+                var c = dynamicCurrent[i].mixed(to: t, a)
                 if c.distance(to: t) < 0.001 { c = t } else { settled = false }
-                screenCurrent[i] = c
+                dynamicCurrent[i] = c
             }
         }
 
@@ -357,8 +438,8 @@ final class LightEngine {
     private func compose() -> [RGB] {
         if let testFrame { return testFrame }
         let k = level * level  // eases the fade so it looks even to the eye
-        if !screenCurrent.isEmpty, screenCurrent.count == zones.count {
-            return screenCurrent.map { $0.scaled(k) }
+        if !dynamicCurrent.isEmpty, dynamicCurrent.count == zones.count {
+            return dynamicCurrent.map { $0.scaled(k) }
         }
         return Array(repeating: staticCurrent.scaled(k), count: zones.count)
     }
