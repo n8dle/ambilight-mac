@@ -255,8 +255,8 @@ struct MainPanel: View {
             .font(.system(size: 13))
 
             Text(prefs.musicStyle == .pulse
-                 ? "Breathes with the bass in the \(prefs.name(of: engine.scene)) colour. Uses the sound your Mac plays, not the microphone."
-                 : "Bass at the bottom, treble at the top. Uses the sound your Mac plays, not the microphone.")
+                 ? "Breathes with the bass in the \(prefs.name(of: engine.scene)) colour."
+                 : "Bass at the bottom, treble at the top.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
