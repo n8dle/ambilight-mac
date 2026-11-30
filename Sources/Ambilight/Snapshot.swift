@@ -28,6 +28,15 @@ enum Snapshot {
                 }
             }
             app.prefs.mode = .color
+            if let preset = app.prefs.scenes.first(where: { !$0.isScheduled }) {
+                NSApp.appearance = NSAppearance(named: .darkAqua)
+                app.engine.select(scene: preset)
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                let panel = MainPanel()
+                    .environment(app.engine).environment(app.prefs).environment(app.automation)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                render(panel, to: dir.appendingPathComponent("panel-preset-dark.png"))
+            }
             let tabs: [(String, AnyView)] = [("lights", AnyView(LightsSettings())), ("device", AnyView(DeviceSettings())),
                                              ("schedule", AnyView(ScheduleSettings())), ("general", AnyView(GeneralSettings()))]
             for (name, view) in tabs {

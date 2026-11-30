@@ -114,7 +114,7 @@ final class LightEngine {
         if resetOverride { sceneOverride = nil }
         let s = sceneOverride ?? scheduledScene()
         if s != scene {
-            Log.info("Scene: \(s.rawValue)")
+            Log.info("Scene: \(prefs.name(of: s))")
             scene = s
             staticTau = slow ? 1.2 : 0.25
         }
@@ -209,6 +209,11 @@ final class LightEngine {
     }
 
     private func update() {
+        // A deleted preset falls back to the scheduled scene.
+        if !prefs.exists(scene) {
+            sceneOverride = nil
+            scene = scheduledScene()
+        }
         let wantCapture = effectiveOn && prefs.mode == .screen
         if wantCapture != capturing {
             if wantCapture { startCapture() } else { stopCapture() }

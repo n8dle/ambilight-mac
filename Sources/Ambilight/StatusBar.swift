@@ -18,26 +18,25 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.app = app
     }
 
-    private static func icon(on: Bool) -> NSImage {
-        let config = NSImage.SymbolConfiguration(pointSize: 14.5, weight: .medium, scale: .medium)
+    static let icon: NSImage = {
+        // Monochrome, sized to match other status icons (same as the SoundSticks app).
+        let config = NSImage.SymbolConfiguration(pointSize: 14.75, weight: .medium, scale: .medium)
             .applying(.preferringMonochrome())
-        let name = on ? "lightbulb.led.wide.fill" : "lightbulb.led.wide"
-        let image = (NSImage(systemSymbolName: name, accessibilityDescription: "Ambilight")
-            ?? NSImage(systemSymbolName: on ? "lightbulb.fill" : "lightbulb", accessibilityDescription: "Ambilight"))?
+        let image = NSImage(systemSymbolName: "laser.burst", accessibilityDescription: "Ambilight")?
             .withSymbolConfiguration(config) ?? NSImage()
         image.isTemplate = true
         return image
-    }
+    }()
 
     func install() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = Self.icon(on: false)
+        item.button?.image = Self.icon
+        item.button?.appearsDisabled = true
         statusItem = item
-        var lastIcon: Bool?
+        // Dimmed while the lights are off, like a disabled menu-bar item.
         app.engine.onPowerChange = { [weak self] on in
-            guard on != lastIcon else { return }
-            lastIcon = on
-            self?.statusItem?.button?.image = Self.icon(on: on)
+            guard let button = self?.statusItem?.button, button.appearsDisabled == on else { return }
+            button.appearsDisabled = !on
         }
 
         // The panel view is built when the menu opens and released when it closes,

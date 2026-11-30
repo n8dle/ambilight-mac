@@ -33,7 +33,7 @@ final class AdalightDevice: @unchecked Sendable {
     /// Delivered on the main queue when a port opens.
     var onConnected: ((SerialPortInfo) -> Void)?
 
-    private let queue = DispatchQueue(label: "ambilight.serial", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "ambilight.serial", qos: .utility)
     private var config = Config()
     private var port: SerialPort?
     private var portInfo: SerialPortInfo?

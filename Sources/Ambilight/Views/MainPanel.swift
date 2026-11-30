@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Control panel shown inside the status-bar menu. Layout follows the system menu-bar menus
@@ -105,15 +106,25 @@ struct MainPanel: View {
         let scene = engine.scene
         let color = prefs.color(of: scene)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(LightScene.allCases) { s in sceneTile(s, selected: s == scene) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+                ForEach(prefs.scenes) { s in sceneTile(s, selected: s == scene) }
             }
             .padding(.horizontal, -3)  // tiles carry a 3 pt ring margin; keep their edges on the panel inset
 
-            valueRow("Warmth", value: nil)
-            GradientSlider(value: Warmth.position(of: color),
-                           track: LinearGradient(colors: Warmth.stops.map(Color.init(rgb:)), startPoint: .leading, endPoint: .trailing)) {
-                prefs.setColor(Warmth.color(at: $0), for: scene)
+            if scene.isScheduled {
+                // Evening and Night: warm colours only, fine-grained.
+                valueRow("Warmth", value: nil)
+                GradientSlider(value: Warmth.position(of: color),
+                               track: LinearGradient(colors: Warmth.stops.map(Color.init(rgb:)), startPoint: .leading, endPoint: .trailing)) {
+                    prefs.setColor(Warmth.color(at: $0), for: scene)
+                }
+            } else {
+                // Own presets: any hue, keeping the preset's saturation.
+                let hsb = Self.hsb(color)
+                valueRow("Color", value: nil)
+                GradientSlider(value: hsb.hue * 100, track: Self.rainbow) {
+                    prefs.setColor(Self.rgb(hue: $0 / 100, saturation: max(hsb.saturation, 0.05)), for: scene)
+                }
             }
 
             valueRow("Brightness", value: "\(Int((prefs.brightness(of: scene) * 100).rounded()))%")
@@ -122,21 +133,25 @@ struct MainPanel: View {
         }
     }
 
-    /// Scene tile: the scene's colour as a soft gradient, name and when it starts.
+    /// Scene tile: the scene's colour as a soft gradient, its name and (Evening/Night) when it starts.
     /// The scene in use gets an outer ring with a small gap, in the system label colour.
     private func sceneTile(_ s: LightScene, selected: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let c = prefs.color(of: s)
         let lit = c.scaled(0.35 + 0.65 * prefs.brightness(of: s))
+        let top = lit.mixed(to: RGB(r: 1, g: 1, b: 1), 0.25)
+        // Dark label on light tiles, light label on dark ones (blue, red…).
+        let luminance = 0.2126 * top.r + 0.7152 * top.g + 0.0722 * top.b
+        let name = prefs.name(of: s)
         return Button { engine.select(scene: s) } label: {
             ZStack {
-                LinearGradient(colors: [Color(rgb: lit.mixed(to: RGB(r: 1, g: 1, b: 1), 0.25)), Color(rgb: lit.scaled(0.7))],
-                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(rgb: top), Color(rgb: lit.scaled(0.7))], startPoint: .top, endPoint: .bottom)
                 VStack(spacing: 0) {
-                    Text(s.name).font(.subheadline.weight(.semibold))
-                    Text(sceneStart(s)).font(.caption2)
+                    Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    if let start = sceneStart(s) { Text(start).font(.caption2) }
                 }
-                .foregroundStyle(Color.black.opacity(0.78))
+                .padding(.horizontal, 4)
+                .foregroundStyle(luminance > 0.45 ? Color.black.opacity(0.78) : Color.white.opacity(0.92))
             }
             .clipShape(shape)
             .frame(height: 40)
@@ -148,11 +163,11 @@ struct MainPanel: View {
         }
         .buttonStyle(.plain)
         .opacity(s == .night && !prefs.nightEnabled ? 0.5 : 1)
-        .accessibilityLabel("\(s.name) scene")
+        .accessibilityLabel("\(name) preset")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func sceneStart(_ s: LightScene) -> String {
+    private func sceneStart(_ s: LightScene) -> String? {
         switch s {
         case .evening:
             return prefs.sunScheduleEnabled ? "from sunset" : "manual"
@@ -160,7 +175,23 @@ struct MainPanel: View {
             guard prefs.nightEnabled else { return "off" }
             let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double(prefs.nightStartMinutes) * 60)
             return "from \(date.formatted(date: .omitted, time: .shortened))"
+        case .custom:
+            return nil
         }
+    }
+
+    private static let rainbow = LinearGradient(
+        colors: stride(from: 0.0, through: 1.0, by: 1.0 / 6).map { Color(hue: $0, saturation: 1, brightness: 1) },
+        startPoint: .leading, endPoint: .trailing)
+
+    private static func hsb(_ c: RGB) -> (hue: Double, saturation: Double) {
+        let ns = NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1)
+        return (Double(ns.hueComponent), Double(ns.saturationComponent))
+    }
+
+    private static func rgb(hue: Double, saturation: Double) -> RGB {
+        let ns = NSColor(hue: min(hue, 0.999), saturation: saturation, brightness: 1, alpha: 1).usingColorSpace(.sRGB)!
+        return RGB(r: Double(ns.redComponent), g: Double(ns.greenComponent), b: Double(ns.blueComponent))
     }
 
     // MARK: Screen mode

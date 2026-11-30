@@ -63,6 +63,8 @@ final class Automation {
     @ObservationIgnored private var wakeTask: Task<Void, Never>?
     @ObservationIgnored private var screenLocked = false
     @ObservationIgnored private var displayAsleep = false
+    /// Woke up at the lock screen; the strip waits until the password is entered.
+    @ObservationIgnored private var wakePendingUnlock = false
 
     private enum Event { case sunset, sunrise, night, morning }
 
@@ -123,8 +125,14 @@ final class Automation {
         }
         dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.screenLocked = false
-                self?.applyHolds()
+                guard let self else { return }
+                self.screenLocked = false
+                self.applyHolds()
+                if self.wakePendingUnlock {
+                    self.wakePendingUnlock = false
+                    Log.info("Unlocked: finishing wake")
+                    self.finishWake(after: 1)
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -139,9 +147,21 @@ final class Automation {
 
     private func didWake() {
         wakeTask?.cancel()
-        // Give USB a moment to re-enumerate the serial adapter.
+        // Nothing happens at the lock screen: the password field gets the Mac to itself.
+        if prefs.waitForUnlock, Self.isSessionLocked() {
+            Log.info("Wake: waiting for login")
+            screenLocked = true
+            wakePendingUnlock = true
+            return
+        }
+        finishWake(after: 1.5)
+    }
+
+    /// Re-applies the schedule and lets the strip reconnect (after USB has settled).
+    private func finishWake(after delay: TimeInterval) {
+        wakeTask?.cancel()
         wakeTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
             Log.info("Wake")
             reschedule()
@@ -149,6 +169,11 @@ final class Automation {
             applySchedule(reason: "wake")
             engine.release(.sleep)
         }
+    }
+
+    static func isSessionLocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
     private func applyHolds() {
@@ -247,7 +272,8 @@ final class Automation {
         } else if !hasLocation {
             nextEventDescription = "Set your location to enable"
         } else if let next {
-            let time = next.0.formatted(date: cal.isDateInToday(next.0) ? .omitted : .abbreviated, time: .shortened)
+            // Within a day the time alone is clear; further out add the date.
+            let time = next.0.formatted(date: next.0.timeIntervalSince(now) < 20 * 3600 ? .omitted : .abbreviated, time: .shortened)
             nextEventDescription = switch next.1 {
             case .sunset: "Turns on at \(time)"
             case .sunrise: "Turns off at \(time)"

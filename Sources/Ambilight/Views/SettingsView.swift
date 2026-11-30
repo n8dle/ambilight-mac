@@ -46,6 +46,39 @@ struct LightsSettings: View {
             }
 
             Section {
+                ForEach($prefs.presets) { $preset in
+                    HStack(spacing: 8) {
+                        TextField("Name", text: $preset.name)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                        ColorPicker("", selection: Binding(
+                            get: { Color(rgb: preset.rgb) },
+                            set: { new in
+                                guard let rgb = RGB(new), rgb.maxComponent > 0.01 else { return }
+                                preset.color = rgb.normalized.color.hex
+                            }), supportsOpacity: false)
+                            .labelsHidden()
+                        Button {
+                            prefs.presets.removeAll { $0.id == preset.id }
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete preset")
+                    }
+                    .settingsRow()
+                }
+                Button("Add Preset") {
+                    prefs.presets.append(ColorPreset(name: "Preset \(prefs.presets.count + 1)", color: "#FFFFFF", brightness: 0.5))
+                }
+                .settingsRow()
+            } header: {
+                Text("Your presets")
+            } footer: {
+                Text("Shown next to Evening and Night in the menu. A preset you pick stays on until the schedule's next change (sunset, night or sunrise).")
+            }
+
+            Section {
                 Picker("Frame rate", selection: $prefs.screenFPS) {
                     ForEach([20, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
                 }
@@ -385,10 +418,12 @@ struct GeneralSettings: View {
                     .settingsRow()
                 Toggle("Display turns off", isOn: $prefs.offOnDisplaySleep)
                     .settingsRow()
+                Toggle("Wait for login after wake", isOn: $prefs.waitForUnlock)
+                    .settingsRow()
             } header: {
                 Text("Switch off when")
             } footer: {
-                Text("Before sleep the port is released, and it is opened fresh on wake, so the strip comes back without restarting anything.")
+                Text("Before sleep the port is released, and it is opened fresh on wake, so the strip comes back without restarting anything. With “Wait for login”, nothing happens at the lock screen: the strip comes on once you've entered your password.")
             }
 
             Section {

@@ -8,10 +8,38 @@ enum LightMode: String, CaseIterable, Identifiable {
     var name: String { self == .color ? "Color" : "Screen" }
 }
 
-enum LightScene: String, CaseIterable, Identifiable {
+/// What colour mode shows: one of the two scheduled presets, or one of the user's own.
+enum LightScene: Hashable, Identifiable {
     case evening, night
-    var id: String { rawValue }
-    var name: String { self == .evening ? "Evening" : "Night" }
+    case custom(UUID)
+
+    var id: String {
+        switch self {
+        case .evening: "evening"
+        case .night: "night"
+        case .custom(let id): id.uuidString
+        }
+    }
+
+    /// Evening and Night are chosen by the schedule; custom presets only by hand.
+    var isScheduled: Bool { self == .evening || self == .night }
+}
+
+/// A user's own colour preset.
+struct ColorPreset: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    /// "#RRGGBB" at full intensity.
+    var color: String
+    var brightness: Double
+
+    var rgb: RGB { RGB(hex: color) ?? RGB(r: 1, g: 1, b: 1) }
+
+    static let starters: [ColorPreset] = [
+        ColorPreset(name: "Warm white", color: "#FFD9A8", brightness: 0.55),
+        ColorPreset(name: "Red", color: "#FF1E00", brightness: 0.5),
+        ColorPreset(name: "Blue", color: "#2A5CFF", brightness: 0.5),
+    ]
 }
 
 /// App settings persisted in UserDefaults.
@@ -38,6 +66,7 @@ final class Preferences {
     var eveningBrightness: Double { didSet { d.set(eveningBrightness, forKey: "eveningBrightness"); outputChanged() } }
     var nightColor: RGB { didSet { d.set(nightColor.hex, forKey: "nightColor"); outputChanged() } }
     var nightBrightness: Double { didSet { d.set(nightBrightness, forKey: "nightBrightness"); outputChanged() } }
+    var presets: [ColorPreset] { didSet { save(presets, "presets"); outputChanged() } }
     var nightEnabled: Bool { didSet { d.set(nightEnabled, forKey: "nightEnabled"); scheduleChanged() } }
     /// Minutes after midnight.
     var nightStartMinutes: Int { didSet { d.set(nightStartMinutes, forKey: "nightStart"); scheduleChanged() } }
@@ -63,6 +92,8 @@ final class Preferences {
     var offOnLock: Bool { didSet { d.set(offOnLock, forKey: "offOnLock"); holdsChanged() } }
     var offOnDisplaySleep: Bool { didSet { d.set(offOnDisplaySleep, forKey: "offOnDisplaySleep"); holdsChanged() } }
     /// Last manual on/off, restored at launch when the sun schedule is off.
+    /// After waking, keep the strip dark until the password is entered (login stays snappy).
+    var waitForUnlock: Bool { didSet { d.set(waitForUnlock, forKey: "waitForUnlock") } }
     var lastOn: Bool { didSet { d.set(lastOn, forKey: "lastOn") } }
     var didImportPrismatik: Bool { didSet { d.set(didImportPrismatik, forKey: "didImportPrismatik") } }
 
@@ -96,6 +127,7 @@ final class Preferences {
             "offOnSleep": true,
             "offOnLock": false,
             "offOnDisplaySleep": true,
+            "waitForUnlock": true,
             "lastOn": true,
         ])
         portPath = d.string(forKey: "portPath") ?? ""
@@ -110,6 +142,7 @@ final class Preferences {
         eveningBrightness = d.double(forKey: "eveningBrightness")
         nightColor = RGB(hex: d.string(forKey: "nightColor") ?? "") ?? RGB(r: 1, g: 0.5, b: 0)
         nightBrightness = d.double(forKey: "nightBrightness")
+        presets = Self.load([ColorPreset].self, "presets", d) ?? ColorPreset.starters
         nightEnabled = d.bool(forKey: "nightEnabled")
         nightStartMinutes = d.integer(forKey: "nightStart")
         mode = LightMode(rawValue: d.string(forKey: "mode") ?? "") ?? .color
@@ -125,21 +158,64 @@ final class Preferences {
         offOnSleep = d.bool(forKey: "offOnSleep")
         offOnLock = d.bool(forKey: "offOnLock")
         offOnDisplaySleep = d.bool(forKey: "offOnDisplaySleep")
+        waitForUnlock = d.bool(forKey: "waitForUnlock")
         lastOn = d.bool(forKey: "lastOn")
         didImportPrismatik = d.bool(forKey: "didImportPrismatik")
     }
 
     var zones: [CGRect] { customZones ?? layout.zones() }
 
-    func color(of scene: LightScene) -> RGB { scene == .evening ? eveningColor : nightColor }
-    func brightness(of scene: LightScene) -> Double { scene == .evening ? eveningBrightness : nightBrightness }
+    /// Tiles in the menu: Evening, Night, then the user's presets.
+    var scenes: [LightScene] { [.evening, .night] + presets.map { .custom($0.id) } }
+
+    func exists(_ scene: LightScene) -> Bool {
+        guard case .custom(let id) = scene else { return true }
+        return presets.contains { $0.id == id }
+    }
+
+    private func presetIndex(_ scene: LightScene) -> Int? {
+        guard case .custom(let id) = scene else { return nil }
+        return presets.firstIndex { $0.id == id }
+    }
+
+    func name(of scene: LightScene) -> String {
+        switch scene {
+        case .evening: "Evening"
+        case .night: "Night"
+        case .custom: presetIndex(scene).map { presets[$0].name } ?? "Preset"
+        }
+    }
+
+    func color(of scene: LightScene) -> RGB {
+        switch scene {
+        case .evening: eveningColor
+        case .night: nightColor
+        case .custom: presetIndex(scene).map { presets[$0].rgb } ?? eveningColor
+        }
+    }
+
+    func brightness(of scene: LightScene) -> Double {
+        switch scene {
+        case .evening: eveningBrightness
+        case .night: nightBrightness
+        case .custom: presetIndex(scene).map { presets[$0].brightness } ?? eveningBrightness
+        }
+    }
 
     func setColor(_ c: RGB, for scene: LightScene) {
-        if scene == .evening { eveningColor = c } else { nightColor = c }
+        switch scene {
+        case .evening: eveningColor = c
+        case .night: nightColor = c
+        case .custom: if let i = presetIndex(scene) { presets[i].color = c.hex }
+        }
     }
 
     func setBrightness(_ b: Double, for scene: LightScene) {
-        if scene == .evening { eveningBrightness = b } else { nightBrightness = b }
+        switch scene {
+        case .evening: eveningBrightness = b
+        case .night: nightBrightness = b
+        case .custom: if let i = presetIndex(scene) { presets[i].brightness = b }
+        }
     }
 
     /// Applies what Prismatik was set to. Returns a short summary for the UI.

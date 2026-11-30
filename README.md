@@ -11,8 +11,9 @@ for the way most people actually use it: a warm glow in the evening that takes c
 
 ## Features
 
-- **Colour mode** — one colour on the whole strip, with *Warmth* (red → amber → warm white) and
-  brightness in the menu, any colour in Settings
+- **Colour mode** — one colour on the whole strip. *Evening* and *Night* presets follow the
+  schedule (tuned with a *Warmth* slider: red → amber → warm white); add your own presets in
+  any colour and pick them from the menu
 - **Evening → Night** — after a set time (23:00 by default) the light fades to a dimmer night colour
 - **Screen mode** — classic ambilight: every LED follows the edge of the screen (ScreenCaptureKit),
   with smoothing and a boost for dark scenes
@@ -21,6 +22,7 @@ for the way most people actually use it: a warm glow in the evening that takes c
 - **Sleep, wake, start, shut down**
   - off before the Mac sleeps, back on when it wakes (if it's evening)
   - on at login after dark, off when the Mac shuts down or the app quits
+  - waits for your password after waking: nothing runs at the lock screen, so login stays snappy
   - optional: off while the display is asleep or the screen is locked
 - **Self-healing connection** — the serial port is released before sleep and reopened fresh on wake;
   a failed write or a replugged board reconnects automatically, and the board is found again by its
@@ -60,13 +62,14 @@ permission survives rebuilds), otherwise ad-hoc. Set `CODESIGN_IDENTITY` to over
 
 <img src="docs/settings-device.png" width="420" alt="Device settings">
 
-- **Lights** — evening and night colours and brightness, night start time, screen-mode frame rate,
-  smoothing and boost
+- **Lights** — evening and night colours and brightness, night start time, your own presets
+  (name, colour), screen-mode frame rate, smoothing and boost
 - **Device** — port (Automatic or a specific one), speed, colour order, gamma, LED layout (counts per
   side, stand gap, zone depth) or zones imported from Prismatik, *Test Order* to light the LEDs one
   by one
 - **Schedule** — location and sunset/sunrise offsets
-- **General** — launch at login; switch off on sleep / screen lock / display sleep; log file
+- **General** — launch at login; switch off on sleep / screen lock / display sleep; wait for login
+  after wake; log file
 
 ## How it works
 
