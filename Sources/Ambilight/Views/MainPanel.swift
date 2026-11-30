@@ -17,7 +17,7 @@ struct MainPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             AmbientPreview(colors: engine.preview, zones: engine.zones)
-                .frame(height: 112)
+                .frame(height: 150)
                 .padding(.horizontal, inset)
             power
                 .padding(.top, 14)

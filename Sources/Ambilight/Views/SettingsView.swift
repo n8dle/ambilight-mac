@@ -46,20 +46,25 @@ struct LightsSettings: View {
             }
 
             Section {
-                ForEach($prefs.presets) { $preset in
+                // Rows look presets up by id: a row may still redraw after its preset is deleted,
+                // and the delete button must not read the array it is changing.
+                ForEach(prefs.presets) { preset in
+                    let id = preset.id
                     HStack(spacing: 8) {
-                        TextField("Name", text: $preset.name)
+                        TextField("Name", text: Binding(
+                            get: { prefs.presets.first { $0.id == id }?.name ?? "" },
+                            set: { name in updatePreset(id) { $0.name = name } }))
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                         ColorPicker("", selection: Binding(
-                            get: { Color(rgb: preset.rgb) },
+                            get: { Color(rgb: prefs.presets.first { $0.id == id }?.rgb ?? .black) },
                             set: { new in
                                 guard let rgb = RGB(new), rgb.maxComponent > 0.01 else { return }
-                                preset.color = rgb.normalized.color.hex
+                                updatePreset(id) { $0.color = rgb.normalized.color.hex }
                             }), supportsOpacity: false)
                             .labelsHidden()
                         Button {
-                            prefs.presets.removeAll { $0.id == preset.id }
+                            prefs.presets.removeAll { $0.id == id }
                         } label: {
                             Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
                         }
@@ -98,6 +103,11 @@ struct LightsSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func updatePreset(_ id: UUID, _ change: (inout ColorPreset) -> Void) {
+        guard let i = prefs.presets.firstIndex(where: { $0.id == id }) else { return }
+        change(&prefs.presets[i])
     }
 
     private func colorRow(_ scene: LightScene) -> some View {
@@ -204,7 +214,7 @@ struct DeviceSettings: View {
 
             Section {
                 AmbientPreview(colors: Self.rainbow, zones: engine.zones, numbered: true)
-                    .frame(height: 170)
+                    .frame(height: 200)
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                 if prefs.customZones != nil {
                     LabeledContent("Zones") {

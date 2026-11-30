@@ -1,29 +1,34 @@
 import SwiftUI
 
-/// Small picture of the monitor on a dark wall with the LED glow around it.
+/// Small picture of the monitor with the LED glow around it, drawn straight on the panel background.
 struct AmbientPreview: View {
     let colors: [RGB]
     let zones: [CGRect]
     /// Show LED numbers (layout settings).
     var numbered = false
 
+    /// How far the glow reaches past the screen edge (offset + half thickness + blur),
+    /// kept free around the monitor so the glow is never cut off.
+    private static let reach: CGFloat = 36
+
     var body: some View {
         Canvas { ctx, size in
-            let wall = CGRect(origin: .zero, size: size)
-            ctx.fill(Path(roundedRect: wall, cornerRadius: 10, style: .continuous), with: .color(Color(white: 0.085)))
+            let r = Self.reach
+            let mh = max(20, min(size.height - 2 * r, (size.width - 2 * r) * 9 / 16))
+            let mw = mh * 16 / 9
+            let screen = CGRect(x: (size.width - mw) / 2, y: (size.height - mh) / 2 - 4, width: mw, height: mh)
 
-            let mh = size.height * 0.6
-            let mw = min(size.width * 0.66, mh * 16 / 9)
-            let screen = CGRect(x: (size.width - mw) / 2, y: (size.height - mh) / 2 - 3, width: mw, height: mh)
-
-            // Glow on the wall.
+            // Glow.
             ctx.drawLayer { g in
                 g.addFilter(.blur(radius: 9))
-                g.blendMode = .plusLighter
                 for (i, z) in zones.enumerated() where i < colors.count {
                     let c = colors[i]
-                    guard c.maxComponent > 0.01 else { continue }
-                    g.fill(Path(ellipseIn: Self.glowRect(z, screen)), with: .color(Color(rgb: c)))
+                    let m = c.maxComponent
+                    guard m > 0.01 else { continue }
+                    // Brightness as opacity (not a darker colour), so a dim light reads as a faint glow
+                    // on both light and dark menus instead of a brown smudge.
+                    let opacity = min(1, 1.6 * pow(m, 0.8))
+                    g.fill(Path(ellipseIn: Self.glowRect(z, screen)), with: .color(Color(rgb: c.scaled(1 / m)).opacity(opacity)))
                 }
             }
 
