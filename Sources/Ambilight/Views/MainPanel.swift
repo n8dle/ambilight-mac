@@ -220,12 +220,7 @@ struct MainPanel: View {
             brightnessSlider($prefs.fireBrightness)
 
             valueRow("Flicker", value: nil)
-            HStack(spacing: 8) {
-                Image(systemName: "flame").foregroundStyle(.secondary)
-                Slider(value: $prefs.fireFlicker, in: 0...1)
-                Image(systemName: "flame.fill").foregroundStyle(.secondary)
-            }
-            .font(.system(size: 13))
+            iconSlider($prefs.fireFlicker, in: 0...1, from: "flame", to: "flame.fill")
         }
     }
 
@@ -242,24 +237,13 @@ struct MainPanel: View {
                              selected: MusicStyle.allCases.firstIndex(of: prefs.musicStyle) ?? 0) {
                 prefs.musicStyle = MusicStyle.allCases[$0]
             }
+            .controlSize(.large)  // same capsule shape as the mode switch above
 
             valueRow("Brightness", value: "\(Int((prefs.musicBrightness * 100).rounded()))%")
             brightnessSlider($prefs.musicBrightness)
 
             valueRow("Sensitivity", value: nil)
-            HStack(spacing: 8) {
-                Image(systemName: "speaker.wave.1.fill").foregroundStyle(.secondary)
-                Slider(value: $prefs.musicSensitivity, in: 0...1)
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-            }
-            .font(.system(size: 13))
-
-            Text(prefs.musicStyle == .pulse
-                 ? "Breathes with the bass in the \(prefs.name(of: engine.scene)) colour."
-                 : "Bass at the bottom, treble at the top.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            iconSlider($prefs.musicSensitivity, in: 0...1, from: "speaker.wave.1.fill", to: "speaker.wave.3.fill")
         }
     }
 
@@ -288,13 +272,10 @@ struct MainPanel: View {
             valueRow("Brightness", value: "\(Int((prefs.screenBrightness * 100).rounded()))%")
             brightnessSlider($prefs.screenBrightness)
 
-            valueRow("Smoothing", value: nil)
-            HStack(spacing: 8) {
-                Image(systemName: "hare").foregroundStyle(.secondary)
-                Slider(value: $prefs.screenSmoothing, in: 0...1)
-                Image(systemName: "tortoise").foregroundStyle(.secondary)
-            }
-            .font(.system(size: 13))
+            valueRow("Speed", value: nil)
+            // Slower (smoother) on the left, faster on the right.
+            iconSlider(Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 }),
+                       in: 0...1, from: "tortoise", to: "hare")
         }
     }
 
@@ -314,10 +295,16 @@ struct MainPanel: View {
     }
 
     private func brightnessSlider(_ value: Binding<Double>) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sun.min.fill").foregroundStyle(.secondary)
-            Slider(value: value, in: 0.02...1)
-            Image(systemName: "sun.max.fill").foregroundStyle(.secondary)
+        iconSlider(value, in: 0.02...1, from: "sun.min.fill", to: "sun.max.fill")
+    }
+
+    /// Native slider between two icons. The icons sit in fixed-width slots so every slider in the
+    /// panel has the same track width and the icons line up in columns.
+    private func iconSlider(_ value: Binding<Double>, in range: ClosedRange<Double>, from: String, to: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: from).foregroundStyle(.secondary).frame(width: 22)
+            Slider(value: value, in: range)
+            Image(systemName: to).foregroundStyle(.secondary).frame(width: 22)
         }
         .font(.system(size: 13))
     }

@@ -129,8 +129,9 @@ struct LightsSettings: View {
                     ForEach([20, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 .settingsRow()
-                LabeledContent("Smoothing") {
-                    Slider(value: $prefs.screenSmoothing, in: 0...1)
+                LabeledContent("Speed") {
+                    // Slow and smooth on the left, fast on the right (same as the menu).
+                    Slider(value: Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 }), in: 0...1)
                 }
                 .settingsRow()
                 LabeledContent("Boost dim colours \(Int((prefs.screenBoost * 100).rounded()))%") {
