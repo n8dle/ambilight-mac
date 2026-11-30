@@ -138,20 +138,23 @@ struct MainPanel: View {
     private func sceneTile(_ s: LightScene, selected: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let c = prefs.color(of: s)
-        let lit = c.scaled(0.35 + 0.65 * prefs.brightness(of: s))
-        let top = lit.mixed(to: RGB(r: 1, g: 1, b: 1), 0.25)
-        // Dark label on light tiles, light label on dark ones (blue, red…).
-        let luminance = 0.2126 * top.r + 0.7152 * top.g + 0.0722 * top.b
+        // Light, vivid tiles (brightness only shades them a little) so the label stays readable.
+        let base = c.scaled(0.82 + 0.18 * prefs.brightness(of: s))
+        let top = base.mixed(to: RGB(r: 1, g: 1, b: 1), 0.38)
+        let bottom = base.mixed(to: RGB(r: 1, g: 1, b: 1), 0.12)
+        let label = Self.labelColor(on: top.mixed(to: bottom, 0.5))
         let name = prefs.name(of: s)
         return Button { engine.select(scene: s) } label: {
             ZStack {
-                LinearGradient(colors: [Color(rgb: top), Color(rgb: lit.scaled(0.7))], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [Color(rgb: top), Color(rgb: bottom)], startPoint: .top, endPoint: .bottom)
                 VStack(spacing: 0) {
                     Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    if let start = sceneStart(s) { Text(start).font(.caption2) }
+                    if let start = sceneStart(s) {
+                        Text(start).font(.caption2.weight(.medium)).opacity(0.8)
+                    }
                 }
                 .padding(.horizontal, 4)
-                .foregroundStyle(luminance > 0.45 ? Color.black.opacity(0.78) : Color.white.opacity(0.92))
+                .foregroundStyle(label)
             }
             .clipShape(shape)
             .frame(height: 40)
@@ -178,6 +181,14 @@ struct MainPanel: View {
         case .custom:
             return nil
         }
+    }
+
+    /// Black or white, whichever contrasts more with the tile (WCAG relative luminance).
+    private static func labelColor(on c: RGB) -> Color {
+        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let l = 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        let onBlack = (l + 0.05) / 0.05, onWhite = 1.05 / (l + 0.05)
+        return onBlack >= onWhite ? Color.black.opacity(0.88) : .white
     }
 
     private static let rainbow = LinearGradient(
