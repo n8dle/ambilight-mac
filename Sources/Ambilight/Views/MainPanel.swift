@@ -162,6 +162,7 @@ struct MainPanel: View {
                 .foregroundStyle(label)
             }
             .clipShape(shape)
+            .overlay(shape.strokeBorder(.black.opacity(0.12)))  // same faint edge as the slider tracks
             .frame(height: 40)
             .padding(3)
             .overlay(
