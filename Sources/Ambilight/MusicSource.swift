@@ -12,9 +12,38 @@ enum MusicStyle: String, CaseIterable, Identifiable {
 }
 
 enum MusicPalette: String, CaseIterable, Identifiable {
-    case warm, rainbow
+    case warm, rainbow, custom
     var id: String { rawValue }
-    var name: String { self == .warm ? "Warm" : "Rainbow" }
+    var name: String {
+        switch self {
+        case .warm: "Warm"
+        case .rainbow: "Rainbow"
+        case .custom: "Custom"
+        }
+    }
+
+    /// Colour of a spectrum band at `position` (0 = bass … 1 = treble), at full intensity.
+    func color(at position: Double, bass: RGB, treble: RGB) -> RGB {
+        switch self {
+        case .warm: return Warmth.color(at: position * 75)
+        case .rainbow: return Self.hueWheel(position * 0.78)
+        case .custom:
+            // Mixed then brought back to full intensity, so the middle doesn't turn murky.
+            return bass.normalized.color.mixed(to: treble.normalized.color, position).normalized.color
+        }
+    }
+
+    private static func hueWheel(_ hue: Double) -> RGB {
+        let h = hue * 6, x = 1 - abs(h.truncatingRemainder(dividingBy: 2) - 1)
+        switch Int(h) {
+        case 0: return RGB(r: 1, g: x, b: 0)
+        case 1: return RGB(r: x, g: 1, b: 0)
+        case 2: return RGB(r: 0, g: 1, b: x)
+        case 3: return RGB(r: 0, g: x, b: 1)
+        case 4: return RGB(r: x, g: 0, b: 1)
+        default: return RGB(r: 1, g: 0, b: x)
+        }
+    }
 }
 
 /// Listens to what the Mac plays and turns it into LED colours (sRGB 0…1, one per zone).
@@ -28,8 +57,11 @@ final class MusicSource: @unchecked Sendable {
         var palette = MusicPalette.warm
         /// 0…1
         var sensitivity = 0.5
-        /// Pulse colour and the faint glow kept during silence.
-        var baseColor = RGB(r: 1, g: 0.6, b: 0)
+        /// Pulse colour (and its faint glow kept during silence).
+        var pulseColor = RGB(r: 1, g: 0.6, b: 0)
+        /// Custom spectrum palette ends.
+        var bassColor = RGB(r: 1, g: 0.13, b: 0)
+        var trebleColor = RGB(r: 0.16, g: 0.36, b: 1)
         /// Position of every zone along the frame, 0 = bottom centre … 1 = top centre.
         var positions: [Double] = []
     }
@@ -213,10 +245,8 @@ final class MusicSource: @unchecked Sendable {
             let reference = max(peaks[i], globalPeak * 0.3, 0.0005)
             let level = silent ? 0 : min(1, pow(raw[i] / reference, 1.4) * gain)
             levels[i] = max(level, levels[i] * release)
-            let hue = c.palette == .warm
-                ? Warmth.color(at: c.positions[i] * 75)
-                : Self.rainbow(c.positions[i] * 0.78)
-            out.append(Self.withFloor(hue.scaled(levels[i]), c.baseColor))
+            let hue = c.palette.color(at: c.positions[i], bass: c.bassColor, treble: c.trebleColor)
+            out.append(Self.withFloor(hue.scaled(levels[i]), hue))
         }
         return out
     }
@@ -235,27 +265,16 @@ final class MusicSource: @unchecked Sendable {
         flash *= exp(-hopSeconds / 0.14)
         pulse = max(norm, pulse * exp(-hopSeconds / 0.2))
         let level = min(1, 0.15 + 0.6 * pulse + 0.4 * flash)
-        let lit = c.baseColor.scaled(bassPeak < 0.0005 ? 0 : level)
+        let color = c.pulseColor.normalized.color
+        let lit = color.scaled(bassPeak < 0.0005 ? 0 : level)
         // Bottom (bass) leads; the top follows a little softer.
-        return c.positions.map { p in Self.withFloor(lit.scaled(1 - 0.25 * p), c.baseColor) }
+        return c.positions.map { p in Self.withFloor(lit.scaled(1 - 0.25 * p), color) }
     }
 
-    /// Keeps a faint glow in the base colour so the strip never goes fully dark between songs.
+    /// Keeps a faint glow (10% of `base`) so the strip never goes fully dark between songs.
     private static func withFloor(_ c: RGB, _ base: RGB) -> RGB {
         let f = base.scaled(0.1)
         return RGB(r: max(c.r, f.r), g: max(c.g, f.g), b: max(c.b, f.b))
-    }
-
-    private static func rainbow(_ hue: Double) -> RGB {
-        let h = hue * 6, x = 1 - abs(h.truncatingRemainder(dividingBy: 2) - 1)
-        switch Int(h) {
-        case 0: return RGB(r: 1, g: x, b: 0)
-        case 1: return RGB(r: x, g: 1, b: 0)
-        case 2: return RGB(r: 0, g: 1, b: x)
-        case 3: return RGB(r: 0, g: x, b: 1)
-        case 4: return RGB(r: x, g: 0, b: 1)
-        default: return RGB(r: 1, g: 0, b: x)
-        }
     }
 
     /// 0 at the bottom centre of the frame, 1 at the top centre, going round either side.

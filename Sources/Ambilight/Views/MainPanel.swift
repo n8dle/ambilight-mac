@@ -239,6 +239,15 @@ struct MainPanel: View {
             }
             .controlSize(.large)  // same capsule shape as the mode switch above
 
+            if prefs.musicStyle == .pulse {
+                // Pulse has its own colour, separate from the Color presets.
+                let hsb = Self.hsb(prefs.musicPulseColor)
+                valueRow("Color", value: nil)
+                GradientSlider(value: hsb.hue * 100, track: Self.rainbow) {
+                    prefs.musicPulseColor = Self.rgb(hue: $0 / 100, saturation: max(hsb.saturation, 0.05))
+                }
+            }
+
             valueRow("Brightness", value: "\(Int((prefs.musicBrightness * 100).rounded()))%")
             brightnessSlider($prefs.musicBrightness)
 

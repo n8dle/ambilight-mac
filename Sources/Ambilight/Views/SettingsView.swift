@@ -107,6 +107,21 @@ struct LightsSettings: View {
                     ForEach(MusicPalette.allCases) { Text($0.name).tag($0) }
                 }
                 .settingsRow()
+                if prefs.musicPalette == .custom {
+                    musicColorRow("Bass", $prefs.musicBassColor)
+                    musicColorRow("Treble", $prefs.musicTrebleColor)
+                }
+                LabeledContent("Spectrum") {
+                    // Bass on the left, treble on the right.
+                    Capsule()
+                        .fill(LinearGradient(colors: stride(from: 0.0, through: 1.0, by: 0.1).map {
+                            Color(rgb: prefs.musicPalette.color(at: $0, bass: prefs.musicBassColor, treble: prefs.musicTrebleColor))
+                        }, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 160, height: 10)
+                }
+                .labeledContentStyle(.centeredRow)
+                .settingsRow()
+                musicColorRow("Pulse colour", $prefs.musicPulseColor)
                 LabeledContent("Sensitivity") {
                     Slider(value: $prefs.musicSensitivity, in: 0...1)
                 }
@@ -121,7 +136,7 @@ struct LightsSettings: View {
             } header: {
                 Text("Music mode")
             } footer: {
-                Text("Listens to the sound your Mac plays (all apps, any output), never the microphone. macOS asks once for “System Audio Recording”; if the lights don't react, allow Ambilight under Privacy & Security → Screen & System Audio Recording. Pulse uses the colour of the preset in use.")
+                Text("Listens to the sound your Mac plays (all apps, any output), never the microphone. macOS asks once for “System Audio Recording”; if the lights don't react, allow Ambilight under Privacy & Security → Screen & System Audio Recording.")
             }
 
             Section {
@@ -163,6 +178,25 @@ struct LightsSettings: View {
                     set: { new in
                         guard let rgb = RGB(new), rgb.maxComponent > 0.01 else { return }
                         prefs.setColor(rgb.normalized.color, for: scene)
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+            }
+        }
+        .labeledContentStyle(.centeredRow)
+        .settingsRow()
+    }
+
+    private func musicColorRow(_ title: String, _ value: Binding<RGB>) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Text(value.wrappedValue.hex)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                ColorPicker("", selection: Binding(
+                    get: { Color(rgb: value.wrappedValue) },
+                    set: { new in
+                        guard let rgb = RGB(new), rgb.maxComponent > 0.01 else { return }
+                        value.wrappedValue = rgb.normalized.color
                     }), supportsOpacity: false)
                     .labelsHidden()
             }

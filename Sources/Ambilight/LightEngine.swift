@@ -304,11 +304,11 @@ final class LightEngine {
 
     private func updateMusicConfig() {
         guard let music else { return }
-        let base = prefs.color(of: scene).scaled(max(0.4, prefs.brightness(of: scene)))
         let bounds = CGDisplayBounds(CGMainDisplayID())
         let aspect = bounds.height > 0 ? Double(bounds.width / bounds.height) : 16.0 / 9
         music.update(.init(style: prefs.musicStyle, palette: prefs.musicPalette, sensitivity: prefs.musicSensitivity,
-                           baseColor: base, positions: MusicSource.positions(of: zones, aspect: aspect)))
+                           pulseColor: prefs.musicPulseColor, bassColor: prefs.musicBassColor,
+                           trebleColor: prefs.musicTrebleColor, positions: MusicSource.positions(of: zones, aspect: aspect)))
     }
 
     // MARK: - Screen capture

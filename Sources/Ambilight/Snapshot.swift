@@ -27,6 +27,24 @@ enum Snapshot {
                     render(panel, to: dir.appendingPathComponent("panel-\(mode.rawValue)-\(suffix).png"))
                 }
             }
+            // Pulse style with its own colour, and the custom spectrum palette in settings.
+            let (style, palette) = (app.prefs.musicStyle, app.prefs.musicPalette)
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            app.prefs.mode = .music
+            app.prefs.musicStyle = .pulse
+            app.prefs.musicPalette = .custom
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            render(MainPanel()
+                .environment(app.engine).environment(app.prefs).environment(app.automation)
+                .background(Color(nsColor: .windowBackgroundColor)),
+                to: dir.appendingPathComponent("panel-music-pulse-dark.png"))
+            render(LightsSettings()
+                .environment(app.engine).environment(app.prefs).environment(app.automation)
+                .frame(width: 480, height: 1500)
+                .background(Color(nsColor: .windowBackgroundColor)),
+                to: dir.appendingPathComponent("settings-lights-full.png"))
+            app.prefs.musicStyle = style
+            app.prefs.musicPalette = palette
             app.prefs.mode = .color
             if let preset = app.prefs.scenes.first(where: { !$0.isScheduled }) {
                 NSApp.appearance = NSAppearance(named: .darkAqua)

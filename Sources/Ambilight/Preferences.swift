@@ -96,6 +96,11 @@ final class Preferences {
     var musicStyle: MusicStyle { didSet { d.set(musicStyle.rawValue, forKey: "musicStyle"); outputChanged() } }
     var musicPalette: MusicPalette { didSet { d.set(musicPalette.rawValue, forKey: "musicPalette"); outputChanged() } }
     var musicSensitivity: Double { didSet { d.set(musicSensitivity, forKey: "musicSensitivity"); outputChanged() } }
+    /// Pulse style colour (its own, not tied to the Color presets).
+    var musicPulseColor: RGB { didSet { d.set(musicPulseColor.hex, forKey: "musicPulseColor"); outputChanged() } }
+    /// Custom spectrum palette: bass (bottom centre) → treble (top centre).
+    var musicBassColor: RGB { didSet { d.set(musicBassColor.hex, forKey: "musicBassColor"); outputChanged() } }
+    var musicTrebleColor: RGB { didSet { d.set(musicTrebleColor.hex, forKey: "musicTrebleColor"); outputChanged() } }
     var musicBrightness: Double { didSet { d.set(musicBrightness, forKey: "musicBrightness") } }
 
     // Sun schedule
@@ -144,6 +149,9 @@ final class Preferences {
             "musicStyle": "spectrum",
             "musicPalette": "warm",
             "musicSensitivity": 0.5,
+            "musicPulseColor": "#FF9A04",
+            "musicBassColor": "#FF2200",
+            "musicTrebleColor": "#2A5CFF",
             "musicBrightness": 1.0,
             "sunScheduleEnabled": true,
             "sunsetOffset": 0,
@@ -179,6 +187,9 @@ final class Preferences {
         musicStyle = MusicStyle(rawValue: d.string(forKey: "musicStyle") ?? "") ?? .spectrum
         musicPalette = MusicPalette(rawValue: d.string(forKey: "musicPalette") ?? "") ?? .warm
         musicSensitivity = d.double(forKey: "musicSensitivity")
+        musicPulseColor = RGB(hex: d.string(forKey: "musicPulseColor") ?? "") ?? RGB(r: 1, g: 0.6, b: 0)
+        musicBassColor = RGB(hex: d.string(forKey: "musicBassColor") ?? "") ?? RGB(r: 1, g: 0.13, b: 0)
+        musicTrebleColor = RGB(hex: d.string(forKey: "musicTrebleColor") ?? "") ?? RGB(r: 0.16, g: 0.36, b: 1)
         musicBrightness = d.double(forKey: "musicBrightness")
         sunScheduleEnabled = d.bool(forKey: "sunScheduleEnabled")
         latitude = d.object(forKey: "latitude") as? Double
