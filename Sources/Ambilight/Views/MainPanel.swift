@@ -221,7 +221,7 @@ struct MainPanel: View {
             brightnessSlider($prefs.fireBrightness)
 
             valueRow("Flicker", value: nil)
-            iconSlider($prefs.fireFlicker, in: 0...1, from: "flame", to: "flame.fill")
+            Slider(value: $prefs.fireFlicker, in: 0...1)
         }
     }
 
@@ -253,7 +253,7 @@ struct MainPanel: View {
             brightnessSlider($prefs.musicBrightness)
 
             valueRow("Sensitivity", value: nil)
-            iconSlider($prefs.musicSensitivity, in: 0...1, from: "speaker.wave.1.fill", to: "speaker.wave.3.fill")
+            Slider(value: $prefs.musicSensitivity, in: 0...1)
         }
     }
 
@@ -284,8 +284,7 @@ struct MainPanel: View {
 
             valueRow("Speed", value: nil)
             // Slower (smoother) on the left, faster on the right.
-            iconSlider(Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 }),
-                       in: 0...1, from: "tortoise", to: "hare")
+            Slider(value: Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 }), in: 0...1)
         }
     }
 
@@ -305,17 +304,6 @@ struct MainPanel: View {
     }
 
     private func brightnessSlider(_ value: Binding<Double>) -> some View {
-        iconSlider(value, in: 0.02...1, from: "sun.min.fill", to: "sun.max.fill")
-    }
-
-    /// Native slider between two icons. The icons sit in fixed-width slots so every slider in the
-    /// panel has the same track width and the icons line up in columns.
-    private func iconSlider(_ value: Binding<Double>, in range: ClosedRange<Double>, from: String, to: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: from).foregroundStyle(.secondary).frame(width: 22)
-            Slider(value: value, in: range)
-            Image(systemName: to).foregroundStyle(.secondary).frame(width: 22)
-        }
-        .font(.system(size: 13))
+        Slider(value: value, in: 0.02...1)
     }
 }
