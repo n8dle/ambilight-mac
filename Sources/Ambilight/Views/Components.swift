@@ -97,7 +97,7 @@ struct EditableValue: View {
                     .help("Click to type a value")
             }
         }
-        .font(.subheadline.monospacedDigit())
+        .font(.subheadline.monospaced())  // fixed width: the value does not shift as it changes
         .frame(height: 18)
     }
 
