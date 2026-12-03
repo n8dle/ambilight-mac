@@ -303,9 +303,9 @@ struct MainPanel: View {
         .padding(.bottom, -5)
     }
 
-    /// Value shown and typed in percent (“55”, “55%”, “55,5”).
+    /// Value shown in percent without the sign (“55”); typed as “55”, “55%” or “55,5”.
     private func percentRow(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double> = 0...1) -> some View {
-        valueRow(title, text: "\(Int((value.wrappedValue * 100).rounded()))%") { input in
+        valueRow(title, text: "\(Int((value.wrappedValue * 100).rounded()))") { input in
             let s = input.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: ".")
                 .trimmingCharacters(in: .whitespaces)
             guard let p = Double(s), p.isFinite else { return false }
@@ -314,9 +314,9 @@ struct MainPanel: View {
         }
     }
 
-    /// Colour shown and typed as a hex code (“#FF9A04”, “ff9a04”, “#F90”).
+    /// Colour shown as a hex code without “#” (“FF9A04”); typed as “FF9A04”, “#ff9a04” or “F90”.
     private func colorRow(_ title: String, _ color: RGB, set: @escaping (RGB) -> Void) -> some View {
-        valueRow(title, text: color.hex) { input in
+        valueRow(title, text: String(color.hex.dropFirst())) { input in
             var s = input.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
             if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
             guard s.count == 6, let c = RGB(hex: "#" + s), c.maxComponent > 0.01 else { return false }
