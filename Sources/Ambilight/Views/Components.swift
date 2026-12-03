@@ -34,7 +34,7 @@ struct GradientSlider<Track: ShapeStyle>: View {
             let x = (width - knob) * shown / 100
             ZStack(alignment: .leading) {
                 Capsule().fill(track)
-                    .frame(height: 8)
+                    .frame(height: 6)  // same track height as the system slider
                     .overlay(Capsule().strokeBorder(.black.opacity(0.12)))
                 Capsule()
                     .fill(.white)
@@ -57,9 +57,54 @@ struct GradientSlider<Track: ShapeStyle>: View {
                     }
             )
         }
-        .frame(height: 22)
+        .frame(height: 17)  // same height as the system slider, so rows line up with it
         .opacity(enabled ? 1 : 0.4)
         .allowsHitTesting(enabled)
+    }
+}
+
+/// A setting's value at the right of its row. Click it to type or paste a new value; Return or
+/// clicking elsewhere applies it, Esc cancels. Input `commit` rejects is dropped with a beep.
+struct EditableValue: View {
+    let text: String
+    let commit: (String) -> Bool
+
+    @State private var editing = false
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if editing {
+                TextField("", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 76)
+                    .focused($focused)
+                    .onSubmit { finish(apply: true) }
+                    .onExitCommand { finish(apply: false) }
+                    .onChange(of: focused) { _, now in if !now { finish(apply: true) } }
+                    .onAppear { focused = true }
+            } else {
+                Text(text)
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        draft = text
+                        editing = true
+                    }
+                    .help("Click to type a value")
+            }
+        }
+        .font(.subheadline.monospacedDigit())
+        .frame(height: 18)
+    }
+
+    private func finish(apply: Bool) {
+        guard editing else { return }
+        editing = false
+        if apply, draft != text, !commit(draft) { NSSound.beep() }
     }
 }
 

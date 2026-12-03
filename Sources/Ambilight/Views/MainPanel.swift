@@ -118,7 +118,7 @@ struct MainPanel: View {
 
             if scene.isScheduled {
                 // Evening and Night: warm colours only, fine-grained.
-                valueRow("Warmth", value: nil)
+                colorRow("Warmth", color) { prefs.setColor($0, for: scene) }
                 GradientSlider(value: Warmth.position(of: color),
                                track: LinearGradient(colors: Warmth.stops.map(Color.init(rgb:)), startPoint: .leading, endPoint: .trailing)) {
                     prefs.setColor(Warmth.color(at: $0), for: scene)
@@ -126,15 +126,15 @@ struct MainPanel: View {
             } else {
                 // Own presets: any hue, keeping the preset's saturation.
                 let hsb = Self.hsb(color)
-                valueRow("Color", value: nil)
+                colorRow("Color", color) { prefs.setColor($0, for: scene) }
                 GradientSlider(value: hsb.hue * 100, track: Self.rainbow) {
                     prefs.setColor(Self.rgb(hue: $0 / 100, saturation: max(hsb.saturation, 0.05)), for: scene)
                 }
             }
 
-            valueRow("Brightness", value: "\(Int((prefs.brightness(of: scene) * 100).rounded()))%")
-            brightnessSlider(Binding(get: { prefs.brightness(of: scene) },
-                                     set: { prefs.setBrightness($0, for: scene) }))
+            let brightness = Binding(get: { prefs.brightness(of: scene) }, set: { prefs.setBrightness($0, for: scene) })
+            percentRow("Brightness", brightness, in: Self.brightnessRange)
+            brightnessSlider(brightness)
         }
     }
 
@@ -217,10 +217,10 @@ struct MainPanel: View {
     private var fireControls: some View {
         @Bindable var prefs = prefs
         VStack(alignment: .leading, spacing: 10) {
-            valueRow("Brightness", value: "\(Int((prefs.fireBrightness * 100).rounded()))%")
+            percentRow("Brightness", $prefs.fireBrightness, in: Self.brightnessRange)
             brightnessSlider($prefs.fireBrightness)
 
-            valueRow("Flicker", value: nil)
+            percentRow("Flicker", $prefs.fireFlicker)
             Slider(value: $prefs.fireFlicker, in: 0...1)
         }
     }
@@ -243,16 +243,16 @@ struct MainPanel: View {
             if prefs.musicStyle == .pulse {
                 // Pulse has its own colour, separate from the Color presets.
                 let hsb = Self.hsb(prefs.musicPulseColor)
-                valueRow("Color", value: nil)
+                colorRow("Color", prefs.musicPulseColor) { prefs.musicPulseColor = $0 }
                 GradientSlider(value: hsb.hue * 100, track: Self.rainbow) {
                     prefs.musicPulseColor = Self.rgb(hue: $0 / 100, saturation: max(hsb.saturation, 0.05))
                 }
             }
 
-            valueRow("Brightness", value: "\(Int((prefs.musicBrightness * 100).rounded()))%")
+            percentRow("Brightness", $prefs.musicBrightness, in: Self.brightnessRange)
             brightnessSlider($prefs.musicBrightness)
 
-            valueRow("Sensitivity", value: nil)
+            percentRow("Sensitivity", $prefs.musicSensitivity)
             Slider(value: $prefs.musicSensitivity, in: 0...1)
         }
     }
@@ -279,31 +279,53 @@ struct MainPanel: View {
                 EmptyView()
             }
 
-            valueRow("Brightness", value: "\(Int((prefs.screenBrightness * 100).rounded()))%")
+            percentRow("Brightness", $prefs.screenBrightness, in: Self.brightnessRange)
             brightnessSlider($prefs.screenBrightness)
 
-            valueRow("Speed", value: nil)
             // Slower (smoother) on the left, faster on the right.
-            Slider(value: Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 }), in: 0...1)
+            let speed = Binding(get: { 1 - prefs.screenSmoothing }, set: { prefs.screenSmoothing = 1 - $0 })
+            percentRow("Speed", speed)
+            Slider(value: speed, in: 0...1)
         }
     }
 
     // MARK: Helpers
 
-    private func valueRow(_ title: String, value: String?) -> some View {
+    private static let brightnessRange = 0.02...1.0
+
+    /// Title on the left, the value on the right; click the value to type or paste a new one.
+    private func valueRow(_ title: String, text: String, commit: @escaping (String) -> Bool) -> some View {
         HStack(spacing: 8) {
             Text(title).font(.callout)
             Spacer()
-            if let value {
-                Text(value)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+            EditableValue(text: text, commit: commit)
         }
         .padding(.bottom, -5)
     }
 
+    /// Value shown and typed in percent (“55”, “55%”, “55,5”).
+    private func percentRow(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double> = 0...1) -> some View {
+        valueRow(title, text: "\(Int((value.wrappedValue * 100).rounded()))%") { input in
+            let s = input.replacingOccurrences(of: "%", with: "").replacingOccurrences(of: ",", with: ".")
+                .trimmingCharacters(in: .whitespaces)
+            guard let p = Double(s), p.isFinite else { return false }
+            value.wrappedValue = min(range.upperBound, max(range.lowerBound, p / 100))
+            return true
+        }
+    }
+
+    /// Colour shown and typed as a hex code (“#FF9A04”, “ff9a04”, “#F90”).
+    private func colorRow(_ title: String, _ color: RGB, set: @escaping (RGB) -> Void) -> some View {
+        valueRow(title, text: color.hex) { input in
+            var s = input.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+            if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
+            guard s.count == 6, let c = RGB(hex: "#" + s), c.maxComponent > 0.01 else { return false }
+            set(c.normalized.color)  // intensity is the Brightness setting
+            return true
+        }
+    }
+
     private func brightnessSlider(_ value: Binding<Double>) -> some View {
-        Slider(value: value, in: 0.02...1)
+        Slider(value: value, in: Self.brightnessRange)
     }
 }
