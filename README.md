@@ -20,10 +20,13 @@ for the way most people actually use it: a warm glow in the evening that takes c
   pull each other along and flames flare up now and then; brightness and flicker in the menu
 - **Music mode** — the strip follows what the Mac plays (any app, speakers or headphones) through
   a Core Audio system-audio tap — no microphone, no BlackHole/Soundflower driver as Prismatik
-  needs. *Spectrum*: bass at the bottom centre, treble at the top (warm or rainbow colours);
-  *Pulse*: the whole strip breathes with the bass and flashes on beats in the preset's colour.
+  needs. *Spectrum*: bass at the bottom centre, treble at the top (warm, rainbow or your own
+  bass → treble colours); *Pulse*: the whole strip breathes with the bass and flashes on beats,
+  in its own colour picked in the menu.
   FFT on Accelerate, ~2–3 % CPU while playing, nothing when the mode is off. Needs macOS 14.2+
   and the one-time “System Audio Recording” permission
+- **Exact values** — every setting in the menu shows its value (percent or colour code); click it
+  to type or paste a new one
 - **Screen mode** — classic ambilight: every LED follows the edge of the screen (ScreenCaptureKit),
   with smoothing and a boost for dark scenes
 - **Lights only after dark** — on at sunset, off at sunrise (sun times computed locally, optional
@@ -50,7 +53,7 @@ for the way most people actually use it: a warm glow in the evening that takes c
 
 ## Install
 
-1. Build it (below) or download `Ambilight.zip` from Releases, and move **Ambilight.app** to Applications.
+1. Build it (below) and move **Ambilight.app** to Applications.
 2. If it's not signed with your own certificate: **right-click → Open → Open** the first time.
 3. **Quit Prismatik** and remove it from login items — only one app can hold the serial port.
 4. Settings… → General → **Launch at login**.
@@ -72,7 +75,8 @@ permission survives rebuilds), otherwise ad-hoc. Set `CODESIGN_IDENTITY` to over
 <img src="docs/settings-device.png" width="420" alt="Device settings">
 
 - **Lights** — evening and night colours and brightness, night start time, your own presets
-  (name, colour), screen-mode frame rate, smoothing and boost
+  (name, colour), fire flicker, music style, spectrum and pulse colours, sensitivity, screen-mode
+  frame rate, speed and boost
 - **Device** — port (Automatic or a specific one), speed, colour order, gamma, LED layout (counts per
   side, stand gap, zone depth) or zones imported from Prismatik, *Test Order* to light the LEDs one
   by one
