@@ -94,9 +94,28 @@ the `Ada` greeting (or ~2 s) before the first frame and keeps the port open whil
 - Troubleshooting log: `~/Library/Logs/Ambilight.log` (Settings… → General → Show in Finder)
 - `Ambilight --snapshot <dir>` renders the panel and settings to PNGs without touching the port
 
+## Firmware (optional)
+
+The stock Adalight `LEDstream` sketch flashes the whole strip red, green and blue every time the board
+starts — at power-on, and whenever an app opens the port (the app's launch and every wake).
+[`firmware/LEDstream`](firmware/LEDstream) is the same sketch with that test replaced by a plain
+blackout, so the strip just stays dark until the first frame. For WS2801 strips on hardware SPI
+(Arduino pins 11/13), as `LEDstream` is.
+
+Quit Ambilight first (it holds the port), then flash it with the Arduino IDE (Arduino Nano clones with
+a CH340 usually need *Processor → ATmega328P (Old Bootloader)*) or from the command line:
+
+```bash
+arduino-cli compile -b arduino:avr:nano:cpu=atmega328old --output-dir build firmware/LEDstream
+avrdude -c arduino -p m328p -P /dev/cu.usbserial-XXXX -b 57600 -U flash:w:build/LEDstream.ino.hex:i
+```
+
+Back up what's on the board first with `-U flash:r:backup.hex:i` to be able to go back.
+
 ## Credits & license
 
 - [Prismatik / Lightpack](https://github.com/psieg/Lightpack) and
   [Adalight](https://github.com/adafruit/Adalight) for the protocol and colour handling this app follows.
 
-Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+Licensed under the [Apache License 2.0](LICENSE), except `firmware/LEDstream`, which keeps Adalight's
+LGPL-3.0. See [NOTICE](NOTICE).

@@ -5,3 +5,9 @@ The Adalight frame format and the colour handling (gamma, over-brighten) follow 
 
 - Prismatik / Lightpack — https://github.com/psieg/Lightpack (GPL-3.0). No code is copied.
 - Adalight — https://github.com/adafruit/Adalight
+
+firmware/LEDstream/LEDstream.ino is a modified copy of Adalight's LEDstream sketch
+(https://github.com/adafruit/Adalight/tree/master/Arduino/LEDstream), copyright Adafruit Industries,
+licensed under the GNU Lesser General Public License v3. The only change replaces the red/green/blue
+startup test pattern with a plain blackout. That file stays under the LGPL-3.0, not the Apache License.
+firmware/backup/ holds a binary of the unmodified sketch read from a board.
